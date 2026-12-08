@@ -1,0 +1,28 @@
+"""ORM model for the task service."""
+
+from datetime import datetime
+from uuid import UUID, uuid4
+
+from sqlalchemy import DateTime, String, Text, func
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlmodel import Field, SQLModel
+
+from .constants import TITLE_MAX_LENGTH
+
+
+class Task(SQLModel, table=True):
+    """A row in the tasks table: what was asked, as it was asked."""
+
+    __tablename__ = "tasks"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    title: str = Field(sa_type=String(TITLE_MAX_LENGTH))
+    description: str = Field(sa_type=Text)
+    acceptance_criteria: list[str] = Field(sa_type=JSONB)
+    source: str = Field(sa_type=String(32))
+    created_at: datetime | None = Field(
+        default=None,
+        sa_type=DateTime(timezone=True),
+        nullable=False,
+        sa_column_kwargs={"server_default": func.now()},
+    )

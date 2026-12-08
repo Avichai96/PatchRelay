@@ -1,0 +1,63 @@
+"""Response schemas for the run service, and the lease a worker holds."""
+
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, JsonValue
+
+from app.modules.execution.domain.snapshot import RunSnapshot
+from app.modules.execution.domain.types import EventType, RunStatus, Stage
+
+from .types import RunId
+
+
+class RunRead(BaseModel):
+    """Response body for a run: its state, lease and snapshot."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: RunId
+    task_id: RunId
+    status: RunStatus
+    stage: Stage | None
+    last_event_seq: int
+    lease_owner: str | None
+    lease_generation: int
+    lease_expires_at: datetime | None
+    snapshot: RunSnapshot
+    created_at: datetime
+    updated_at: datetime
+
+
+class RunEventRead(BaseModel):
+    """One entry of a run's event log, as the stream sends it."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    run_id: RunId
+    seq: int
+    type: EventType
+    schema_version: int
+    component: str
+    stage: Stage | None
+    attempt: int
+    data: dict[str, JsonValue]
+    created_at: datetime
+
+
+class Lease(BaseModel):
+    """Proof of ownership that every worker write must present."""
+
+    model_config = ConfigDict(frozen=True)
+
+    run_id: RunId
+    worker_id: str
+    generation: int
+
+
+class ClaimedRun(BaseModel):
+    """A run a worker just claimed, with the state to resume from."""
+
+    model_config = ConfigDict(frozen=True)
+
+    lease: Lease
+    snapshot: RunSnapshot

@@ -1,0 +1,67 @@
+# The app and the services its clients talk to: uv run local-run --build
+# `fastforge add postgres|mongo|dynamodb|redis|s3|sqs|traces` adds each client's services here and points the
+# app at them. Set APP_PORT, POSTGRES_PORT, MONGO_PORT, REDIS_PORT, FLOCI_PORT, TASKIQ_ADMIN_PORT, ASPIRE_PORT or
+# OTEL_PORT to publish a service on another host port.
+services:
+  app:
+    build: .
+    # The local settings and secrets, with hosts and ports below swapped for the services here.
+    env_file:
+      - environment/local/local.config.env
+      - environment/local/local.secret.env
+    ports:
+      - "127.0.0.1:${APP_PORT:-8000}:8000"
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  postgres:
+    image: postgres:latest
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: patchrelay
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "--host", "127.0.0.1", "--username", "postgres", "--dbname", "patchrelay"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  migrate:
+    build: .
+    command: ["alembic", "upgrade", "head"]
+    env_file:
+      - environment/local/local.config.env
+      - environment/local/local.secret.env
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  worker:
+    build: .
+    command: ["python", "-m", "app.modules.execution.run_worker"]
+    env_file:
+      - environment/local/local.config.env
+      - environment/local/local.secret.env
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  postgres-data:

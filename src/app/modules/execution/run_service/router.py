@@ -1,0 +1,81 @@
+"""HTTP routes for the run service; they stay thin and call the service.
+
+Each route turns the service's errors into the HTTP errors in core/exceptions.
+"""
+
+import logging
+from collections.abc import AsyncIterable
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Header
+from fastapi.sse import EventSourceResponse, ServerSentEvent
+
+from app.client.postgres_client import PostgresClientError, postgres
+from app.core.exceptions import NotFoundError, ServiceUnavailableError
+
+from .config import RunEventsConfig
+from .constants import MAX_EVENT_SEQ
+from .exceptions import RunNotFoundError, RunUnavailableError
+from .feed import RunEventFeed
+from .model import Run
+from .schema import RunRead
+from .service import RunService
+from .types import RunId
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/runs", tags=["runs"])
+
+ServiceDep = Annotated[RunService, Depends()]
+events_config = RunEventsConfig()
+
+
+@router.get("/{run_id}", response_model=RunRead)
+async def get_run(
+    run_id: RunId,
+    service: ServiceDep,
+) -> Run:
+    try:
+        return await service.get(run_id)
+    except RunNotFoundError as error:
+        raise NotFoundError(str(error)) from error
+    except RunUnavailableError as error:
+        raise ServiceUnavailableError(str(error)) from error
+
+
+class OpenFeed:
+    """Dependency that makes a missing run a 404 before the stream starts.
+
+    It opens its own session: SessionDep would stay open as long as the stream.
+    """
+
+    async def __call__(
+        self,
+        run_id: RunId,
+        last_event_id: Annotated[int, Header(ge=0, le=MAX_EVENT_SEQ)] = 0,
+    ) -> RunEventFeed:
+        try:
+            async with postgres.session() as session:
+                await RunService(session).get(run_id)
+        except RunNotFoundError as error:
+            raise NotFoundError(str(error)) from error
+        except (RunUnavailableError, PostgresClientError) as error:
+            raise ServiceUnavailableError("Runs are unavailable") from error
+        return RunEventFeed(
+            postgres,
+            run_id,
+            after=last_event_id,
+            poll_seconds=events_config.poll_seconds,
+        )
+
+
+@router.get("/{run_id}/events", response_class=EventSourceResponse)
+async def stream_run_events(
+    feed: Annotated[RunEventFeed, Depends(OpenFeed())],
+) -> AsyncIterable[ServerSentEvent]:
+    try:
+        async for event in feed:
+            yield ServerSentEvent(id=str(event.seq), event=event.type, data=event)
+    # The headers are gone, so end the stream; the client resumes with Last-Event-ID.
+    except RunUnavailableError:
+        logger.exception("The event stream of run %s stopped", feed.run_id)

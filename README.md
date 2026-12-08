@@ -1,0 +1,136 @@
+# PatchRelay
+
+FastAPI app scaffolded with fastforge.
+
+## Tasks and runs
+
+```bash
+uv run local-run --build --detach --scale worker=2   # migrates, then starts API and workers
+curl -s -X POST http://127.0.0.1:8000/tasks -H 'content-type: application/json' -d '{"title":"Fix the date parser"}'
+curl -s http://127.0.0.1:8000/runs/<run_id>
+curl -N http://127.0.0.1:8000/runs/<run_id>/events       # add -H 'Last-Event-ID: 3' to resume
+```
+
+M1 uses a fake provider: a run exercises the workflow and changes no code. See
+[the handoff](docs/HANDOFF.md) and [FastForge setup](docs/FASTFORGE.md).
+
+## Run
+
+```bash
+uv run local-build   # docker compose build
+uv run local-run     # docker compose up
+```
+
+Both pass their arguments on to `docker compose`, e.g. `uv run local-run --build --detach`.
+Then open http://127.0.0.1:8000/docs. `fastforge add` puts each client's services in
+`compose.yaml`; AWS clients share one [Floci](https://github.com/floci-io/floci) emulator,
+and `docker/floci/ready.d/` creates their resources once it is up. If a host port is
+taken, pick another in the shell or in a `.env` file next to `compose.yaml`, e.g.
+`POSTGRES_PORT=5433`.
+
+To run only the app on the host, against the services in compose, point `uv run` at the
+local files once per shell:
+
+```bash
+export UV_ENV_FILE="environment/local/local.config.env environment/local/local.secret.env"
+docker compose up --detach postgres   # and any other service the app uses
+uv run alembic upgrade head
+uv run fastapi dev
+```
+
+## Workers
+
+`fastforge create worker <name> --module <module> --queue redis|sqs` adds a taskiq task in
+`src/app/modules/<module>/<name>_worker/`, and asks for the queue when `--queue` is
+missing. Each queue's broker lives in `src/app/core/queues/<queue>_queue/`:
+
+| Queue | Broker | Results | Worker service |
+| --- | --- | --- | --- |
+| `redis` | a Redis stream, with the Redis client's settings | kept in Redis for `TASKIQ_REDIS_RESULT_TTL` seconds | `redis-worker` |
+| `sqs` | an SQS queue, with the SQS client's settings | none | `sqs-worker` |
+
+The first worker on a queue adds its broker, its client if the app lacks it, and its worker
+service in `compose.yaml`; the first queue also adds the taskiq-admin dashboard, which is at
+http://127.0.0.1:3000/tasks after `uv run local-run --build`. Floci creates the SQS queue
+locally; every other environment needs it in AWS, named by `TASKIQ_SQS_QUEUE_NAME`. To run a
+worker on the host, with UV_ENV_FILE set as above:
+
+```bash
+docker compose up --detach redis taskiq-admin   # or floci for the SQS worker
+uv run taskiq worker app.core.queues.redis_queue:redis_broker app.tasks
+```
+
+Queue a task with `await <name>_task.kiq(<Name>Event(...))`; `src/app/tasks.py`
+imports every worker's task, so each worker process finds its own. `taskiq` is held below
+0.13 in `pyproject.toml` until taskiq-aio-sqs supports it; lift the bound then.
+
+## Settings
+
+Settings come from environment variables only; every `config.py` names the variables it
+reads, and an unset or empty one keeps its default. Each environment has a directory under
+`environment/` with two files:
+
+| File | Holds | Git |
+| --- | --- | --- |
+| `<env>.config.env` | hosts, ports, names and flags | tracked |
+| `<env>.secret.env` | passwords and keys | ignored, except `local.secret.env` |
+
+`local` feeds `uv run` and `compose.yaml`, which points the app at its own services, so its
+secrets are the same throwaway ones the compose services use. `dev`, `test` and `prod` feed
+each environment's deployment, which injects the real secrets.
+
+`fastforge add` appends each client's variables to the matching file of every environment:
+values in `local`, empty keys in the others. A variable already in a file keeps its value,
+and a variable set in the shell wins over the files.
+
+## Lint
+
+```bash
+uv run format
+```
+
+It runs `ruff check --fix` and `ruff format`, then pylint for the two checks ruff lacks:
+code repeated across files for over 15 lines, and modules over 800 lines. Pylint checks
+each Lambda on its own, since a Lambda shares no code with the app or another Lambda. The
+pre-commit hook in `.pre-commit-config.yaml` runs it before each commit; if the project was
+not in git when it was created, install the hook with `uv run pre-commit install`.
+
+Last, `scripts/rules.py` checks the error handling ruff can't:
+
+- FF001: a public function in a `router.py`, `service.py`, `worker.py`, `task.py` or
+  `client.py` that awaits has a `try`/`except`, which raises that layer's own error from
+  what it catches: a client its `<Name>ClientError`, a service its `<Name>Error`, a router
+  an error from `core/exceptions.py`, and a worker its `<Name>WorkerError`.
+- FF002: an `except` in those files raises, re-raises or logs, and never swallows.
+- FF003: a function outside any class and without a decorator has a reason. In a terminal,
+  `uv run format` asks for one and saves it in `commits/<git user.name>/<date>.md`, which
+  the hook stages with the commit; without a terminal, it fails. fastforge keeps its own
+  reasons in `commits/fastforge/`.
+
+Silence one on one line with `# noqa: FF001`, and say why in a comment above it.
+
+The rules live under `[tool.ruff]` and `[tool.pylint]` in `pyproject.toml`: modern syntax
+for the Python in `requires-python`, FastAPI's `Annotated` dependencies, no blocking calls
+in async code, complexity limits, and docstrings with an imperative summary line. Banned
+APIs catch Pydantic 1 and SQLAlchemy 1 leftovers, and `os.environ` reads that bypass the
+settings classes.
+
+## Add code
+
+```bash
+fastforge create module <name>
+fastforge create service <name> --module <module>
+fastforge create worker <name> --module <module> --queue redis|sqs
+fastforge add postgres   # or mongo, dynamodb, redis, s3, sqs
+fastforge add lambda <name>
+fastforge add cognito --claims claims.json
+fastforge add traces      # OpenTelemetry, with the Aspire Dashboard on http://127.0.0.1:18888
+```
+
+Each module lives in `src/app/modules/<module>/`, each service in
+`src/app/modules/<module>/<name>_service/`, each worker in
+`src/app/modules/<module>/<name>_worker/`, each queue in
+`src/app/core/queues/<queue>_queue/`, each client in
+`src/app/client/<name>_client/`, and each Lambda in `lambdas/<name>/`.
+Cognito sign-in lives in `src/app/core/cognito/`, and its middleware in
+`src/app/core/startup/middlewares.py`.

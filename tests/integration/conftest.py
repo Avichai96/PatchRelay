@@ -1,0 +1,205 @@
+"""A real database, API process and worker processes for the acceptance tests.
+
+They use a database of their own, patchrelay_test, which each session recreates.
+"""
+
+import asyncio
+import os
+import signal
+import socket
+import subprocess
+import sys
+import time
+from collections.abc import AsyncIterator, Iterator
+from pathlib import Path
+from typing import Any
+
+import asyncpg
+import httpx
+import pytest
+
+from app.client.postgres_client import PostgresClient, PostgresConfig
+
+ROOT = Path(__file__).resolve().parents[2]
+DATABASE = "patchrelay_test"
+
+
+class Database:
+    """Direct access to the test database."""
+
+    def __init__(self) -> None:
+        self.config = PostgresConfig()
+
+    async def execute(self, statement: str, database: str = DATABASE) -> None:
+        password = self.config.password
+        connection = await asyncpg.connect(
+            host=self.config.host,
+            port=self.config.port,
+            user=self.config.user,
+            password=password.get_secret_value() if password else None,
+            database=database,
+        )
+        try:
+            await connection.execute(statement)
+        finally:
+            await connection.close()
+
+
+class Stack:
+    """Starts API and worker processes against the test database, and stops them."""
+
+    def __init__(self, logs: Path) -> None:
+        self.logs = logs
+        self.processes: list[subprocess.Popen[bytes]] = []
+
+    def start(
+        self, name: str, args: list[str], env: dict[str, str]
+    ) -> subprocess.Popen:
+        with (self.logs / f"{name}.log").open("wb") as log:
+            process = subprocess.Popen(
+                [sys.executable, "-m", *args],
+                cwd=ROOT,
+                env={**os.environ, "POSTGRES_DB": DATABASE, **env},
+                stdout=log,
+                stderr=subprocess.STDOUT,
+            )
+        self.processes.append(process)
+        return process
+
+    def worker(
+        self, name: str, *, delay: float = 0.3, lease: float = 2
+    ) -> subprocess.Popen:
+        env = {
+            "RUN_WORKER_ID": name,
+            "RUN_WORKER_LEASE_SECONDS": str(lease),
+            "RUN_WORKER_HEARTBEAT_SECONDS": str(lease / 5),
+            "RUN_WORKER_POLL_SECONDS": "0.1",
+            "FAKE_PROVIDER_DELAY_SECONDS": str(delay),
+        }
+        return self.start(name, ["app.modules.execution.run_worker"], env)
+
+    def api(self) -> str:
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        self.start(
+            "api",
+            ["uvicorn", "app.main:app", "--port", str(port)],
+            {"RUN_EVENTS_POLL_SECONDS": "0.1"},
+        )
+        url = f"http://127.0.0.1:{port}"
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            try:
+                httpx.get(f"{url}/health", timeout=1).raise_for_status()
+            except httpx.HTTPError:
+                time.sleep(0.1)
+            else:
+                return url
+        raise RuntimeError("the API did not start; see api.log")
+
+    def log(self, name: str) -> str:
+        return (self.logs / f"{name}.log").read_text()
+
+    def stop(self) -> None:
+        for process in self.processes:
+            if process.poll() is None:
+                # A process a test froze with SIGSTOP must wake up to exit.
+                process.send_signal(signal.SIGCONT)
+                process.kill()
+            process.wait(timeout=10)
+
+
+class Api:
+    """The calls a client makes, plus waiting for a run to reach a state."""
+
+    def __init__(self, url: str) -> None:
+        self.client = httpx.Client(base_url=url, timeout=10)
+
+    def submit(self, title: str = "Fix the bug") -> str:
+        response = self.client.post("/tasks", json={"title": title})
+        assert response.status_code == 201, response.text
+        return response.json()["run_id"]
+
+    def run(self, run_id: str) -> dict[str, Any]:
+        response = self.client.get(f"/runs/{run_id}")
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def wait(self, run_id: str, ready, timeout: float = 30) -> dict[str, Any]:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            run = self.run(run_id)
+            if ready(run):
+                return run
+            time.sleep(0.05)
+        raise AssertionError(f"run never got there: {run}")
+
+    def events(
+        self, run_id: str, *, after: int = 0, limit: int | None = None
+    ) -> list[dict[str, Any]]:
+        """Read the SSE stream, disconnecting after limit events if one is given."""
+        events: list[dict[str, Any]] = []
+        headers = {"Last-Event-ID": str(after)} if after else {}
+        url = f"/runs/{run_id}/events"
+        with self.client.stream("GET", url, headers=headers) as response:
+            assert response.status_code == 200
+            fields: dict[str, str] = {}
+            for line in response.iter_lines():
+                if line.startswith(":"):
+                    continue
+                if line:
+                    key, _, value = line.partition(": ")
+                    fields[key] = value
+                    continue
+                if "id" in fields:
+                    events.append({**fields, "id": int(fields["id"])})
+                fields = {}
+                if len(events) == limit:
+                    break
+        return events
+
+
+@pytest.fixture(scope="session")
+def migrated() -> Database:
+    database = Database()
+    recreate = [
+        f"DROP DATABASE IF EXISTS {DATABASE} WITH (FORCE)",
+        f"CREATE DATABASE {DATABASE}",
+    ]
+    for statement in recreate:
+        asyncio.run(database.execute(statement, database="postgres"))
+    subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "head"],
+        cwd=ROOT,
+        env={**os.environ, "POSTGRES_DB": DATABASE},
+        check=True,
+    )
+    return database
+
+
+@pytest.fixture
+def database(migrated: Database) -> Database:
+    asyncio.run(migrated.execute("TRUNCATE tasks, runs, run_events"))
+    return migrated
+
+
+@pytest.fixture
+def stack(database: Database, tmp_path: Path) -> Iterator[Stack]:
+    stack = Stack(tmp_path)
+    yield stack
+    stack.stop()
+
+
+@pytest.fixture
+def api(stack: Stack) -> Iterator[Api]:
+    api = Api(stack.api())
+    yield api
+    api.client.close()
+
+
+@pytest.fixture
+async def postgres(database: Database) -> AsyncIterator[PostgresClient]:
+    client = PostgresClient(PostgresConfig(database=DATABASE))
+    yield client
+    await client.aclose()
