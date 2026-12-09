@@ -9,11 +9,10 @@ from app.modules.execution.domain.snapshot import TaskSpec
 from app.modules.execution.domain.workflow import Workflow
 from app.modules.execution.run_service.model import Run
 from app.modules.execution.run_service.repository import RunRepository
-
-from .exceptions import TaskUnavailableError
-from .model import Task
-from .repository import TaskRepository
-from .schema import TaskAccepted, TaskCreate
+from app.modules.execution.task_service.exceptions import TaskUnavailableError
+from app.modules.execution.task_service.model import Task
+from app.modules.execution.task_service.repository import TaskRepository
+from app.modules.execution.task_service.schema import TaskAccepted, TaskCreate
 
 
 class TaskService:
@@ -36,7 +35,7 @@ class TaskService:
             repository=data.repository,
         )
         run_id = uuid4()
-        transition = Workflow().new_run(run_id, spec)
+        transition = Workflow().new_run(run_id, spec, data.models)
         snapshot = transition.snapshot
         try:
             task = await self.repository.add(Task(**spec.model_dump(mode="json")))

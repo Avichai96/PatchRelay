@@ -8,13 +8,14 @@ import signal
 from app.client.fake_provider_client import FakeProviderClient
 from app.client.openai_client import OpenAIClient
 from app.client.postgres_client import postgres
-from app.modules.execution.domain.provider import ModelProvider
-
-from .config import ProviderName, RunWorkerConfig
-from .exceptions import RunWorkerError
-from .profiles import ProfileStore
-from .stages import StageExecutor
-from .worker import RunWorker
+from app.modules.execution.domain.selection import ModelSelection
+from app.modules.execution.run_worker.catalog import CatalogLoader
+from app.modules.execution.run_worker.config import RunWorkerConfig
+from app.modules.execution.run_worker.exceptions import RunWorkerError
+from app.modules.execution.run_worker.profiles import ProfileStore
+from app.modules.execution.run_worker.registry import ProviderRegistry
+from app.modules.execution.run_worker.stages import StageExecutor
+from app.modules.execution.run_worker.worker import RunWorker
 
 logger = logging.getLogger(__name__)
 
@@ -22,31 +23,33 @@ logger = logging.getLogger(__name__)
 class WorkerProcess:
     """Wires a RunWorker to the shared clients and runs it in a loop.
 
-    This is the one place that picks the provider adapter.
+    This is the one place that lists the provider adapters.
     """
 
     def __init__(self) -> None:
         self.config = RunWorkerConfig()
         executor = StageExecutor(
-            self._provider(),
+            ProviderRegistry(
+                {
+                    "fake": FakeProviderClient,
+                    "openai": OpenAIClient,
+                },
+                CatalogLoader().load(self.config.models_file),
+                ModelSelection.parse(self.config.default_model),
+            ),
             ProfileStore(self.config.repositories_file),
             self.config.worktree_root,
         )
         self.worker = RunWorker(postgres, executor, self.config)
-
-    def _provider(self) -> ModelProvider:
-        if self.config.provider is ProviderName.OPENAI:
-            return OpenAIClient()
-        return FakeProviderClient()
 
     async def run(self) -> None:
         loop = asyncio.get_running_loop()
         for signum in (signal.SIGINT, signal.SIGTERM):
             loop.add_signal_handler(signum, self.worker.stopping.set)
         logger.info(
-            "Worker %s waits for runs, provider %s",
+            "Worker %s waits for runs, default model %s",
             self.config.worker_id,
-            self.config.provider,
+            self.config.default_model,
         )
         try:
             while not self.worker.stopping.is_set():

@@ -112,8 +112,12 @@ the interrupted stage as attempt 2. A stream of a run awaiting approval stays op
 
 ## Next action
 
-1. The owner approved the M2 commit. Next: M3 per `docs/adr/0003-*` (when written).
-2. With a key and model from the owner (`OPENAI_API_KEY`, `OPENAI_MODEL`, exported in
+1. M3 follows `docs/adr/0003-*`. Step 1a (model selection, effort, provider registry,
+   catalog) is done. The Bedrock adapter is written and unit-tested against a stand-in
+   client; it has never called Bedrock (see the smoke test in `docs/adr/0003-*` order),
+   and the `output_config.effort` field is unverified (the account answers every Converse
+   call with `Operation not allowed`; the owner chose to move on). Then the advisor, then handoff.
+2. With a key and model from the owner (`OPENAI_API_KEY`, and `RUN_WORKER_DEFAULT_MODEL`, exported in
    the worker's shell), fix one small bug end to end and check each of these, none of
    which is verified:
    - `include: ["reasoning.encrypted_content"]` is accepted by the chosen model (a model

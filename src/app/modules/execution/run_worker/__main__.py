@@ -3,7 +3,7 @@
 import asyncio
 import logging
 
-from .process import WorkerProcess
+from app.modules.execution.run_worker.process import WorkerProcess
 
 if __name__ == "__main__":
     logging.basicConfig(

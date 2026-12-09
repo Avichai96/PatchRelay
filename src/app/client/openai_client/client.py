@@ -8,6 +8,8 @@ from typing import Any
 
 import httpx
 
+from app.client.openai_client.config import OpenAIConfig
+from app.client.openai_client.exceptions import OpenAIClientError
 from app.modules.execution.domain.provider import (
     ProviderRequest,
     ProviderTurn,
@@ -15,9 +17,6 @@ from app.modules.execution.domain.provider import (
     ToolResult,
     Usage,
 )
-
-from .config import OpenAIConfig
-from .exceptions import OpenAIClientError
 
 
 class OpenAIClient:
@@ -107,8 +106,8 @@ class OpenAISession:
         return ProviderTurn(tool_calls=calls, usage=self._usage(payload))
 
     def _body(self) -> dict[str, Any]:
-        return {
-            "model": self.client.config.model,
+        body: dict[str, Any] = {
+            "model": self.request.selection.model,
             "instructions": self.request.instructions,
             "input": self.items,
             "tools": [
@@ -128,6 +127,9 @@ class OpenAISession:
             "include": ["reasoning.encrypted_content"],
             "max_output_tokens": self.client.config.max_output_tokens,
         }
+        if effort := self.request.selection.effort:
+            body["reasoning"] = {"effort": effort.value}
+        return body
 
     @staticmethod
     def _usage(payload: dict[str, Any]) -> Usage:

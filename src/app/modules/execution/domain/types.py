@@ -83,3 +83,11 @@ class EventType(StrEnum):
     RUN_COMPLETED = "run.completed"
     RUN_BLOCKED = "run.blocked"
     RUN_FAILED = "run.failed"
+
+
+class Effort(StrEnum):
+    """How much reasoning a model may spend; the members are ordered, lowest first."""
+
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"

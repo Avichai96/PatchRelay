@@ -8,10 +8,9 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, status
 
 from app.core.exceptions import ServiceUnavailableError
-
-from .exceptions import TaskUnavailableError
-from .schema import TaskAccepted, TaskCreate
-from .service import TaskService
+from app.modules.execution.task_service.exceptions import TaskUnavailableError
+from app.modules.execution.task_service.schema import TaskAccepted, TaskCreate
+from app.modules.execution.task_service.service import TaskService
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 

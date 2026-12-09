@@ -1,6 +1,6 @@
 """The git commands a run needs, with hooks and signing turned off."""
 
-from .client import GitClient
-from .exceptions import GitClientError
+from app.client.git_client.client import GitClient
+from app.client.git_client.exceptions import GitClientError
 
 __all__ = ["GitClient", "GitClientError"]

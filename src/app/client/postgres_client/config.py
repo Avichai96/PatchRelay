@@ -3,9 +3,7 @@
 from pydantic import Field, SecretStr
 from sqlalchemy import URL
 
-from app.core.settings import EnvSettings
-
-from .constants import (
+from app.client.postgres_client.constants import (
     DEFAULT_COMMAND_TIMEOUT_SECONDS,
     DEFAULT_DATABASE,
     DEFAULT_FUZZY_THRESHOLD,
@@ -16,6 +14,7 @@ from .constants import (
     DEFAULT_PORT,
     DEFAULT_USER,
 )
+from app.core.settings import EnvSettings
 
 
 class PostgresConfig(EnvSettings):

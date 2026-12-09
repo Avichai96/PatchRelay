@@ -4,18 +4,17 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 
-from .types import CheckStatus, Decision, RunStatus, Severity, Stage
-
-
-class FrozenModel(BaseModel):
-    """Base of the domain's values, which are replaced rather than mutated.
-
-    Unknown fields are rejected, so an incompatible stored shape fails loudly.
-    """
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
+from app.modules.execution.domain.base import FrozenModel
+from app.modules.execution.domain.selection import ModelPlan
+from app.modules.execution.domain.types import (
+    CheckStatus,
+    Decision,
+    RunStatus,
+    Severity,
+    Stage,
+)
 
 
 class TaskSpec(FrozenModel):
@@ -131,6 +130,10 @@ class RunSnapshot(FrozenModel):
     pending_stages: tuple[Stage, ...] = ()
     in_flight: Operation | None = None
     budget: Budget = Budget()
+    # What the task asked for, and what planning resolved it to; a resumed run keeps
+    # the pinned plan, even if the repository profile changes.
+    requested_models: ModelPlan | None = None
+    models: ModelPlan | None = None
     branch: str | None = None
     base_sha: str | None = None
     head_sha: str | None = None

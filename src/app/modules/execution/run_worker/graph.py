@@ -11,9 +11,7 @@ from langgraph.graph import END, START, StateGraph
 
 from app.modules.execution.domain.snapshot import RunSnapshot
 from app.modules.execution.domain.types import RunStatus, Stage
-
-# Far more steps than the repair budget allows, so only a bug reaches it.
-RECURSION_LIMIT = 200
+from app.modules.execution.run_worker.constants import RECURSION_LIMIT
 
 type Advance = Callable[[RunSnapshot], Awaitable[RunSnapshot]]
 

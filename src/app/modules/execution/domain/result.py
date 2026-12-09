@@ -2,9 +2,11 @@
 
 from pydantic import Field
 
-from .provider import Usage
-from .snapshot import CheckResult, Finding, FrozenModel
-from .types import StageOutcome
+from app.modules.execution.domain.base import FrozenModel
+from app.modules.execution.domain.provider import Usage
+from app.modules.execution.domain.selection import ModelPlan
+from app.modules.execution.domain.snapshot import CheckResult, Finding
+from app.modules.execution.domain.types import StageOutcome
 
 
 class StageResult(FrozenModel):
@@ -21,5 +23,8 @@ class StageResult(FrozenModel):
     findings: tuple[Finding, ...] | None = None
     feedback: str = ""
     diff: str = ""
+    # The models resolved by planning, and who ran this stage.
+    models: ModelPlan | None = None
+    provider: str = "local"
     # The Conventional Commits type of the implementer's change.
     commit_type: str = "chore"

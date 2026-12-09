@@ -8,8 +8,9 @@ from typing import Protocol
 
 from pydantic import Field, JsonValue
 
-from .snapshot import FrozenModel
-from .types import Stage
+from app.modules.execution.domain.base import FrozenModel
+from app.modules.execution.domain.selection import ModelSelection
+from app.modules.execution.domain.types import Stage
 
 
 class ToolDefinition(FrozenModel):
@@ -61,6 +62,7 @@ class ProviderRequest(FrozenModel):
 
     operation_id: str
     stage: Stage
+    selection: ModelSelection
     instructions: str
     context: str
     tools: tuple[ToolDefinition, ...]

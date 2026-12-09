@@ -2,7 +2,7 @@
 
 from pathlib import Path, PurePosixPath
 
-from .base import ToolError
+from app.modules.execution.tools.base import ToolError
 
 
 class Workspace:

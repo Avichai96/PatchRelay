@@ -5,11 +5,10 @@ from typing import Annotated
 
 from fastapi import Depends
 
+from app.client.postgres_client.client import PostgresClient
+from app.client.postgres_client.exceptions import PostgresConnectionError
+from app.client.postgres_client.session import PostgresSession
 from app.core.exceptions import ServiceUnavailableError
-
-from .client import PostgresClient
-from .exceptions import PostgresConnectionError
-from .session import PostgresSession
 
 # Alembic owns the schema, so run `uv run alembic upgrade head` before starting.
 postgres = PostgresClient()

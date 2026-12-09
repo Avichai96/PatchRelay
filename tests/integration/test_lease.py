@@ -16,6 +16,7 @@ from app.modules.execution.run_service.exceptions import RunLeaseLostError
 from app.modules.execution.run_service.service import RunService
 from app.modules.execution.run_worker.config import RunWorkerConfig
 from app.modules.execution.run_worker.profiles import ProfileStore
+from app.modules.execution.run_worker.registry import ProviderRegistry
 from app.modules.execution.run_worker.stages import StageExecutor
 from app.modules.execution.run_worker.worker import RunWorker
 from app.modules.execution.task_service.schema import TaskCreate
@@ -97,7 +98,7 @@ async def test_provider_failures_are_retried_within_the_budget(
 ) -> None:
     run_id = await submit(postgres)
     executor = StageExecutor(
-        FlakyProvider(failures),
+        ProviderRegistry({"fake": lambda: FlakyProvider(failures)}),
         ProfileStore(repository.profiles),
         repository.worktrees,
     )

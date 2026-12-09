@@ -1,8 +1,7 @@
 """Database access for the task service."""
 
 from app.client.postgres_client import PostgresSession
-
-from .model import Task
+from app.modules.execution.task_service.model import Task
 
 
 class TaskRepository:

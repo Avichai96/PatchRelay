@@ -2,7 +2,6 @@
 
 import os
 import socket
-from enum import StrEnum
 from pathlib import Path
 from typing import Self
 from uuid import uuid4
@@ -10,13 +9,7 @@ from uuid import uuid4
 from pydantic import Field, model_validator
 
 from app.core.settings import EnvSettings
-
-
-class ProviderName(StrEnum):
-    """The ModelProvider adapters a worker can start with."""
-
-    FAKE = "fake"
-    OPENAI = "openai"
+from app.modules.execution.domain.selection import ModelSelection
 
 
 class RunWorkerConfig(EnvSettings):
@@ -38,8 +31,13 @@ class RunWorkerConfig(EnvSettings):
     poll_seconds: float = Field(
         default=1, gt=0, validation_alias="RUN_WORKER_POLL_SECONDS"
     )
-    provider: ProviderName = Field(
-        default=ProviderName.FAKE, validation_alias="RUN_WORKER_PROVIDER"
+    # provider:model[@effort], used where neither the task nor the repository chooses.
+    default_model: str = Field(
+        default="fake:fake", validation_alias="RUN_WORKER_DEFAULT_MODEL"
+    )
+    # Extra models for the catalog, in the format of run_worker/models.toml.
+    models_file: Path | None = Field(
+        default=None, validation_alias="RUN_WORKER_MODELS_FILE"
     )
     repositories_file: Path = Field(
         default=Path.home() / ".patchrelay" / "repositories.toml",
@@ -52,6 +50,11 @@ class RunWorkerConfig(EnvSettings):
     stage_timeout_seconds: float = Field(
         default=900, gt=0, validation_alias="RUN_WORKER_STAGE_TIMEOUT_SECONDS"
     )
+
+    @model_validator(mode="after")
+    def check_default_model(self) -> Self:
+        ModelSelection.parse(self.default_model)
+        return self
 
     @model_validator(mode="after")
     def check_heartbeat(self) -> Self:

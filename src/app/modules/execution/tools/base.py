@@ -10,9 +10,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from app.client.docker_client import DockerClientError
 from app.client.git_client import GitClientError
 from app.modules.execution.domain.provider import ToolDefinition
-
-TOOL_TIMEOUT_SECONDS = 600
-MAX_OUTPUT_CHARS = 40_000
+from app.modules.execution.tools.constants import MAX_OUTPUT_CHARS, TOOL_TIMEOUT_SECONDS
 
 # Told after each call: the tool's name, its target and whether it succeeded.
 type ToolListener = Callable[[str, str, bool], Awaitable[None]]

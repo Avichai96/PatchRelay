@@ -4,7 +4,8 @@ from pathlib import Path
 
 from pydantic import Field
 
-from .snapshot import FrozenModel
+from app.modules.execution.domain.base import FrozenModel
+from app.modules.execution.domain.selection import ModelPlan
 
 
 class CheckSpec(FrozenModel):
@@ -25,3 +26,5 @@ class RepositoryProfile(FrozenModel):
     checks: tuple[CheckSpec, ...] = ()
     # Globs, matched from the repository root, that no run may write.
     protected_paths: tuple[str, ...] = ()
+    # Models for this repository's runs; a task's own choice outranks it.
+    models: ModelPlan | None = None

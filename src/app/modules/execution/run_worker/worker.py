@@ -18,11 +18,10 @@ from app.modules.execution.run_service.exceptions import (
 )
 from app.modules.execution.run_service.schema import ClaimedRun, Lease
 from app.modules.execution.run_service.service import RunService
-
-from .config import RunWorkerConfig
-from .exceptions import RunWorkerError
-from .graph import RunGraph
-from .stages import StageExecutor, StageHooks
+from app.modules.execution.run_worker.config import RunWorkerConfig
+from app.modules.execution.run_worker.exceptions import RunWorkerError
+from app.modules.execution.run_worker.graph import RunGraph
+from app.modules.execution.run_worker.stages import StageExecutor, StageHooks
 
 logger = logging.getLogger(__name__)
 
@@ -129,7 +128,7 @@ class RunWorker:
             async with asyncio.timeout(self.config.stage_timeout_seconds):
                 result = await self.executor.execute(snapshot, hooks)
             return self.workflow.finish_stage(
-                snapshot, result, provider=self.executor.provider.name
+                snapshot, result, provider=result.provider
             )
         except TimeoutError:
             logger.warning("A stage of run %s timed out", lease.run_id)

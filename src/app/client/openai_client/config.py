@@ -17,9 +17,6 @@ class OpenAIConfig(EnvSettings):
         validate_default=True,
         validation_alias="OPENAI_API_KEY",
     )
-    model: str = Field(
-        default="", min_length=1, validate_default=True, validation_alias="OPENAI_MODEL"
-    )
     base_url: str = Field(
         default="https://api.openai.com/v1", validation_alias="OPENAI_BASE_URL"
     )

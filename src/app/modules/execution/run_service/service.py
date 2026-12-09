@@ -12,18 +12,17 @@ from app.modules.execution.domain.events import NewEvent, Transition
 from app.modules.execution.domain.snapshot import RunSnapshot, Verdict
 from app.modules.execution.domain.types import EventType, RunStatus
 from app.modules.execution.domain.workflow import InvalidTransitionError, Workflow
-
-from .constants import ACTOR
-from .exceptions import (
+from app.modules.execution.run_service.constants import ACTOR
+from app.modules.execution.run_service.exceptions import (
     RunConflictError,
     RunLeaseLostError,
     RunNotFoundError,
     RunUnavailableError,
 )
-from .model import Run, RunApproval, RunEvent
-from .repository import RunRepository
-from .schema import ApprovalCreate, ClaimedRun, Lease
-from .types import RunId
+from app.modules.execution.run_service.model import Run, RunApproval, RunEvent
+from app.modules.execution.run_service.repository import RunRepository
+from app.modules.execution.run_service.schema import ApprovalCreate, ClaimedRun, Lease
+from app.modules.execution.run_service.types import RunId
 
 logger = logging.getLogger(__name__)
 

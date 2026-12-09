@@ -6,11 +6,9 @@ from pathlib import Path
 from pydantic import Field
 
 from app.client.git_client import GitClient
-
-from .base import Tool, ToolError, ToolInput
-from .workspace import Workspace
-
-MAX_FILE_BYTES = 400_000
+from app.modules.execution.tools.base import Tool, ToolError, ToolInput
+from app.modules.execution.tools.constants import MAX_FILE_BYTES
+from app.modules.execution.tools.workspace import Workspace
 
 
 class ReadFileInput(ToolInput):

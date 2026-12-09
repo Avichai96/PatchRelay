@@ -12,10 +12,13 @@ from sqlalchemy import Connection, MetaData, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
-from .config import PostgresConfig
-from .constants import EXTENSIONS
-from .exceptions import PostgresConnectionError, PostgresQueryError
-from .session import PostgresSession
+from app.client.postgres_client.config import PostgresConfig
+from app.client.postgres_client.constants import EXTENSIONS
+from app.client.postgres_client.exceptions import (
+    PostgresConnectionError,
+    PostgresQueryError,
+)
+from app.client.postgres_client.session import PostgresSession
 
 logger = logging.getLogger(__name__)
 

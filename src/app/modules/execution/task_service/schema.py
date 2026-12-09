@@ -4,19 +4,18 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from app.modules.execution.domain.selection import ModelPlan
 from app.modules.execution.domain.types import RunStatus
 from app.modules.execution.run_service.types import RunId
-
-from .constants import (
+from app.modules.execution.task_service.constants import (
     CRITERION_MAX_LENGTH,
     DESCRIPTION_MAX_LENGTH,
     MAX_CRITERIA,
+    NO_NUL,
     TITLE_MAX_LENGTH,
 )
-from .types import TaskId
+from app.modules.execution.task_service.types import TaskId
 
-# PostgreSQL text cannot hold NUL, so it is refused here rather than at the insert.
-NO_NUL = r"^[^\x00]*$"
 Criterion = Annotated[
     str,
     StringConstraints(min_length=1, max_length=CRITERION_MAX_LENGTH, pattern=NO_NUL),
@@ -40,6 +39,8 @@ class TaskCreate(BaseModel):
     acceptance_criteria: list[Criterion] = Field(
         default_factory=list, max_length=MAX_CRITERIA
     )
+    # Models and effort for this task; it outranks the repository's profile.
+    models: ModelPlan | None = None
 
 
 class TaskAccepted(BaseModel):

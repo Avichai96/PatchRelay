@@ -2,11 +2,10 @@
 
 from pydantic import Field
 
+from app.modules.execution.agents.base import Answer, BaseAgent
 from app.modules.execution.domain.provider import Usage
 from app.modules.execution.domain.result import StageResult
 from app.modules.execution.domain.types import Stage, StageOutcome
-
-from .base import Answer, BaseAgent
 
 
 class PlanAnswer(Answer):

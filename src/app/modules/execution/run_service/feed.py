@@ -5,12 +5,11 @@ from collections.abc import AsyncIterator
 
 from app.client.postgres_client import PostgresClient, PostgresClientError
 from app.modules.execution.domain.types import RunStatus
-
-from .constants import EVENT_BATCH_SIZE
-from .exceptions import RunUnavailableError
-from .schema import RunEventRead
-from .service import RunService
-from .types import RunId
+from app.modules.execution.run_service.constants import EVENT_BATCH_SIZE
+from app.modules.execution.run_service.exceptions import RunUnavailableError
+from app.modules.execution.run_service.schema import RunEventRead
+from app.modules.execution.run_service.service import RunService
+from app.modules.execution.run_service.types import RunId
 
 
 class RunEventFeed:

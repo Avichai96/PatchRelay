@@ -1,0 +1,19 @@
+# Models PatchRelay knows. A model missing here still works; its effort is sent as asked.
+# `efforts` lists the levels the model accepts; a request for another degrades to the
+# nearest one listed. Bedrock ids come from ListInferenceProfiles in us-east-1; the
+# efforts are the family's documented levels and are checked on first real use.
+
+[[models]]
+provider = "bedrock"
+model = "global.anthropic.claude-opus-5-5"
+efforts = ["low", "medium", "high"]
+
+[[models]]
+provider = "bedrock"
+model = "global.anthropic.claude-sonnet-5-5"
+efforts = ["low", "medium", "high"]
+
+[[models]]
+provider = "bedrock"
+model = "global.anthropic.claude-haiku-5-5"
+efforts = ["low", "medium", "high"]

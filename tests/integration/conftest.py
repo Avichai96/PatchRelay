@@ -77,7 +77,7 @@ class Stack:
             "RUN_WORKER_HEARTBEAT_SECONDS": str(lease / 5),
             "RUN_WORKER_POLL_SECONDS": "0.1",
             "FAKE_PROVIDER_DELAY_SECONDS": str(delay),
-            "RUN_WORKER_PROVIDER": "fake",
+            "RUN_WORKER_DEFAULT_MODEL": "fake:fake",
             "RUN_WORKER_REPOSITORIES_FILE": str(self.repository.profiles),
             "RUN_WORKER_WORKTREE_ROOT": str(self.repository.worktrees),
         }

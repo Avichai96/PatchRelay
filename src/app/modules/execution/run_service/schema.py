@@ -11,9 +11,8 @@ from app.modules.execution.domain.types import (
     RunStatus,
     Stage,
 )
-
-from .constants import MAX_COMMENT_LENGTH
-from .types import RunId
+from app.modules.execution.run_service.constants import MAX_COMMENT_LENGTH
+from app.modules.execution.run_service.types import RunId
 
 
 class RunRead(BaseModel):

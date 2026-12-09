@@ -1,8 +1,8 @@
 """The model-driven roles of a run; each is a BaseAgent."""
 
-from .base import BaseAgent
-from .implementer import ImplementerAgent
-from .planner import PlannerAgent
-from .reviewer import ReviewerAgent
+from app.modules.execution.agents.base import BaseAgent
+from app.modules.execution.agents.implementer import ImplementerAgent
+from app.modules.execution.agents.planner import PlannerAgent
+from app.modules.execution.agents.reviewer import ReviewerAgent
 
 __all__ = ["BaseAgent", "ImplementerAgent", "PlannerAgent", "ReviewerAgent"]

@@ -1,19 +1,9 @@
 """Application settings, read from environment variables only."""
 
-from enum import StrEnum
-
 from pydantic import Field
 
-from .settings import EnvSettings
-
-
-class Environment(StrEnum):
-    """Where the app runs; each has its settings and secrets in environment/<value>/."""
-
-    LOCAL = "local"
-    DEV = "dev"
-    TEST = "test"
-    PROD = "prod"
+from app.core.settings import EnvSettings
+from app.core.types import Environment
 
 
 class Settings(EnvSettings):

@@ -41,15 +41,25 @@ or merged. Use `"decision":"changes_requested"` with a `comment` to send it back
 
 Checks see the repository read-only at `/workspace`, with a writable `/tmp`.
 
-The default provider is `fake`: it only adds a note file. For a real model, in the
-worker's shell (the key never goes in a file in git):
+The default model is `fake:fake`: it only adds a note file. A model is written
+`provider:model[@effort]` (effort is `low`, `medium` or `high`). The worker's default
+is `RUN_WORKER_DEFAULT_MODEL`; a repository profile may set `[repositories.<name>.models]`
+(a `default` and per-stage entries for `planning`, `implementing` and `reviewing`), and a
+task may send `"models"` in `POST /tasks`, which outranks the profile. Planning pins the
+result in the run, so a resumed run keeps its models. For a real model, in the worker's
+shell (keys never go in a file in git):
 
 ```bash
-export RUN_WORKER_PROVIDER=openai OPENAI_MODEL=<model> OPENAI_API_KEY=<key>
+export RUN_WORKER_DEFAULT_MODEL=openai:<model>@medium OPENAI_API_KEY=<key>
 ```
 
+For Bedrock, use `bedrock:<model id or inference profile>@effort`. Credentials come
+from boto3's usual lookup (a profile, environment or SSO), never from this repository;
+`BEDROCK_REGION` (default `us-east-1`) and `BEDROCK_PROFILE` pick where and as whom.
+
 That sends the task, repository files the agents read, the diff and check output to
-OpenAI.
+the provider. Known models and their effort levels are in
+`run_worker/models.toml`; `RUN_WORKER_MODELS_FILE` adds your own.
 
 ## Run
 

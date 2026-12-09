@@ -7,9 +7,16 @@ from uuid import UUID, uuid5
 
 from pydantic import JsonValue
 
-from .events import NewEvent, Transition
-from .result import StageResult
-from .snapshot import (
+from app.modules.execution.domain.constants import (
+    CHANGING_STAGES,
+    MAX_DIFF_CHARS,
+    STAGES,
+    TRUNCATED,
+)
+from app.modules.execution.domain.events import NewEvent, Transition
+from app.modules.execution.domain.result import StageResult
+from app.modules.execution.domain.selection import ModelPlan
+from app.modules.execution.domain.snapshot import (
     Approval,
     ApprovalRequest,
     Budget,
@@ -20,15 +27,13 @@ from .snapshot import (
     TaskSpec,
     Verdict,
 )
-from .types import Decision, EventType, RunStatus, Stage, StageOutcome
-
-STAGES = tuple(Stage)
-# The stages that may send the run back to implementing.
-REPAIRING_STAGES = frozenset((Stage.CHECKING, Stage.REVIEWING))
-# Delivering asks for changes when the approved commit is no longer the head.
-CHANGING_STAGES = REPAIRING_STAGES | {Stage.DELIVERING}
-MAX_DIFF_CHARS = 200_000
-TRUNCATED = "\n[diff truncated: inspect the branch before approving]\n"
+from app.modules.execution.domain.types import (
+    Decision,
+    EventType,
+    RunStatus,
+    Stage,
+    StageOutcome,
+)
 
 
 class InvalidTransitionError(Exception):
@@ -41,10 +46,13 @@ class Workflow:
     Each method takes a snapshot and returns the next one with its events.
     """
 
-    def new_run(self, run_id: UUID, task: TaskSpec) -> Transition:
+    def new_run(
+        self, run_id: UUID, task: TaskSpec, models: ModelPlan | None = None
+    ) -> Transition:
         snapshot = RunSnapshot(
             run_id=run_id,
             task=task,
+            requested_models=models,
             status=RunStatus.QUEUED,
             stage=STAGES[0],
             pending_stages=STAGES,
@@ -213,6 +221,7 @@ class Workflow:
             "head_sha": result.head_sha,
             "checks": result.checks,
             "findings": result.findings,
+            "models": result.models,
         }
         changes: dict[str, Any] = {
             key: value for key, value in learned.items() if value is not None
@@ -296,7 +305,16 @@ class Workflow:
                 snapshot, stage=remaining[0], attempt=0, pending_stages=remaining
             )
             return Transition(snapshot=advanced, events=())
-        final = RunResult(summary=result.summary, provider=provider)
+        # The model that wrote the change; the last stage runs no model.
+        author = next(
+            (
+                step.provider
+                for step in reversed(snapshot.completed_steps)
+                if step.stage is Stage.IMPLEMENTING
+            ),
+            provider,
+        )
+        final = RunResult(summary=result.summary, provider=author)
         return self._transition(
             self._with(
                 snapshot,

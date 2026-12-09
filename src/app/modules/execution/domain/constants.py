@@ -1,0 +1,22 @@
+"""Fixed values of this package."""
+
+from app.modules.execution.domain.types import Effort, Stage
+
+EVENT_SCHEMA_VERSION = 1
+
+# The stages a model plays; checking and delivering run no model.
+MODEL_STAGES = (Stage.PLANNING, Stage.IMPLEMENTING, Stage.REVIEWING)
+
+EFFORT_ORDER = tuple(Effort)
+
+STAGES = tuple(Stage)
+
+# The stages that may send the run back to implementing.
+REPAIRING_STAGES = frozenset((Stage.CHECKING, Stage.REVIEWING))
+
+# Delivering asks for changes when the approved commit is no longer the head.
+CHANGING_STAGES = REPAIRING_STAGES | {Stage.DELIVERING}
+
+MAX_DIFF_CHARS = 200_000
+
+TRUNCATED = "\n[diff truncated: inspect the branch before approving]\n"

@@ -3,6 +3,8 @@
 import asyncio
 import json
 
+from app.client.fake_provider_client.config import FakeProviderConfig
+from app.client.fake_provider_client.constants import PLAN
 from app.modules.execution.domain.provider import (
     ProviderError,
     ProviderRequest,
@@ -11,10 +13,6 @@ from app.modules.execution.domain.provider import (
     ToolResult,
 )
 from app.modules.execution.domain.types import Stage
-
-from .config import FakeProviderConfig
-
-PLAN = ["Read the task", "Make the change", "Run the checks", "Review the diff"]
 
 
 class FakeProviderClient:

@@ -10,17 +10,13 @@ from sqlalchemy import ColumnElement, and_, func, or_, update
 from sqlmodel import col, select
 
 from app.client.postgres_client import PostgresSession
-from app.modules.execution.domain.events import (
-    EVENT_SCHEMA_VERSION,
-    NewEvent,
-    Transition,
-)
+from app.modules.execution.domain.constants import EVENT_SCHEMA_VERSION
+from app.modules.execution.domain.events import NewEvent, Transition
 from app.modules.execution.domain.types import RunStatus
-
-from .constants import EVENT_BATCH_SIZE
-from .model import Run, RunApproval, RunEvent
-from .schema import Lease
-from .types import RunId
+from app.modules.execution.run_service.constants import EVENT_BATCH_SIZE
+from app.modules.execution.run_service.model import Run, RunApproval, RunEvent
+from app.modules.execution.run_service.schema import Lease
+from app.modules.execution.run_service.types import RunId
 
 
 class RunRepository:

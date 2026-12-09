@@ -9,14 +9,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
+from app.client.docker_client.constants import NOT_STARTED_CODES, OUTPUT_TAIL_CHARS
+from app.client.docker_client.exceptions import DockerClientError
 from app.modules.execution.domain.profile import CheckSpec
 from app.modules.execution.domain.types import CheckStatus
-
-from .exceptions import DockerClientError
-
-OUTPUT_TAIL_CHARS = 8_000
-# docker run's own codes: the container or the command never started.
-NOT_STARTED_CODES = frozenset((125, 126, 127))
 
 logger = logging.getLogger(__name__)
 

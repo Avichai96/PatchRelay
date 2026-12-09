@@ -9,11 +9,13 @@ import pytest
 
 from app.client.fake_provider_client import FakeProviderClient, FakeProviderConfig
 from app.modules.execution.domain.provider import ProviderRequest
-from app.modules.execution.domain.types import Decision, Stage
+from app.modules.execution.domain.selection import ModelPlan, ModelSelection
+from app.modules.execution.domain.types import Decision, Effort, Stage
 from app.modules.execution.run_service.schema import ApprovalCreate
 from app.modules.execution.run_service.service import RunService
 from app.modules.execution.run_worker.config import RunWorkerConfig
 from app.modules.execution.run_worker.profiles import ProfileStore
+from app.modules.execution.run_worker.registry import ProviderRegistry
 from app.modules.execution.run_worker.stages import StageExecutor, StageHooks
 from app.modules.execution.run_worker.worker import RunWorker
 from app.modules.execution.task_service.schema import TaskCreate
@@ -51,14 +53,16 @@ def buggy(tmp_path_factory) -> DemoRepository:
 
 def worker_for(postgres, repository, provider) -> RunWorker:
     executor = StageExecutor(
-        provider, ProfileStore(repository.profiles), repository.worktrees
+        ProviderRegistry({"fake": lambda: provider}),
+        ProfileStore(repository.profiles),
+        repository.worktrees,
     )
     return RunWorker(postgres, executor, RunWorkerConfig())
 
 
-async def submit(postgres):
+async def submit(postgres, models: ModelPlan | None = None):
     async with postgres.session() as session:
-        task = TaskCreate(repository="demo", title="Fix add()")
+        task = TaskCreate(repository="demo", title="Fix add()", models=models)
         return (await TaskService(session).submit(task)).run_id
 
 
@@ -228,3 +232,60 @@ async def test_a_retried_planning_keeps_the_branch_it_made(postgres, buggy) -> N
     second = await worker.executor.execute(started, StageHooks(confirm, ignore))
 
     assert second.base_sha == first.base_sha != buggy.git("rev-parse", "main")
+
+
+async def test_the_task_chooses_models_and_the_plan_is_pinned(postgres, buggy) -> None:
+    strong = ModelSelection(provider="fake", model="strong", effort=Effort.HIGH)
+    run_id = await submit(postgres, ModelPlan(stages={Stage.IMPLEMENTING: strong}))
+    provider = ScriptedProvider(FIX)
+
+    await worker_for(postgres, buggy, provider).run_once()
+
+    run, _ = await load(postgres, run_id)
+    chosen = {r.stage: r.selection for r in provider.requests}
+    assert chosen[Stage.IMPLEMENTING] == strong
+    assert chosen[Stage.PLANNING].model == "fake"
+    assert run.snapshot["models"]["stages"]["implementing"]["model"] == "strong"
+    steps = {s["stage"]: s["provider"] for s in run.snapshot["completed_steps"]}
+    assert steps["implementing"] == "fake:strong@high"
+    assert steps["checking"] == "local"
+
+
+class ProfileEditingProvider(ScriptedProvider):
+    """Changes the repository's models while the run is between stages."""
+
+    def __init__(self, profiles, *patches) -> None:
+        super().__init__(*patches)
+        self.profiles = profiles
+
+    def script(self, request: ProviderRequest) -> list:
+        if request.stage is Stage.IMPLEMENTING:
+            with self.profiles.open("a") as file:
+                file.write(
+                    "[repositories.demo.models]\n"
+                    'default = {provider = "fake", model = "changed"}\n'
+                )
+        return super().script(request)
+
+
+async def test_a_resumed_run_keeps_its_pinned_models(postgres, buggy) -> None:
+    run_id = await submit(postgres)
+    provider = ProfileEditingProvider(buggy.profiles, FIX)
+
+    await worker_for(postgres, buggy, provider).run_once()
+
+    run, _ = await load(postgres, run_id)
+    assert run.status == "waiting_for_approval"
+    assert {r.selection.model for r in provider.requests} == {"fake"}
+
+
+async def test_a_provider_that_is_not_installed_blocks_the_run(postgres, buggy) -> None:
+    ghost = ModelSelection(provider="ghost", model="x")
+    run_id = await submit(postgres, ModelPlan(default=ghost))
+
+    await worker_for(postgres, buggy, ScriptedProvider(FIX)).run_once()
+
+    run, events = await load(postgres, run_id)
+    assert run.status == "blocked"
+    assert "stage.errored" not in [e.type for e in events]
+    assert "not installed" in run.snapshot["completed_steps"][0]["summary"]

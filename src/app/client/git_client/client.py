@@ -4,19 +4,8 @@ import asyncio
 import logging
 from pathlib import Path
 
-from .exceptions import GitClientError
-
-# A repository's hooks would run code from files a model just edited.
-SAFE_OPTIONS = (
-    "-c",
-    "core.hooksPath=/dev/null",
-    "-c",
-    "core.fsmonitor=false",
-    "-c",
-    "commit.gpgsign=false",
-)
-NO_COMMIT = "0" * 40
-TIMEOUT_SECONDS = 60
+from app.client.git_client.constants import NO_COMMIT, SAFE_OPTIONS, TIMEOUT_SECONDS
+from app.client.git_client.exceptions import GitClientError
 
 logger = logging.getLogger(__name__)
 

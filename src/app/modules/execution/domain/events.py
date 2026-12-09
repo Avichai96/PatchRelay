@@ -2,10 +2,9 @@
 
 from pydantic import Field, JsonValue
 
-from .snapshot import FrozenModel, RunSnapshot
-from .types import EventType, Stage
-
-EVENT_SCHEMA_VERSION = 1
+from app.modules.execution.domain.base import FrozenModel
+from app.modules.execution.domain.snapshot import RunSnapshot
+from app.modules.execution.domain.types import EventType, Stage
 
 
 class NewEvent(FrozenModel):

@@ -11,12 +11,14 @@ from app.modules.execution.domain.provider import (
     ToolDefinition,
     ToolResult,
 )
+from app.modules.execution.domain.selection import ModelSelection
 from app.modules.execution.domain.types import Stage
 
-CONFIG = OpenAIConfig(api_key="test-key", model="test-model")
+CONFIG = OpenAIConfig(api_key="test-key")
 REQUEST = ProviderRequest(
     operation_id="op",
     stage=Stage.PLANNING,
+    selection=ModelSelection(provider="openai", model="test-model"),
     instructions="plan",
     context="the task",
     tools=(ToolDefinition(name="finish", description="d", input_schema={}),),

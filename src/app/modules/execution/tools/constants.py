@@ -1,0 +1,7 @@
+"""Fixed values of this package."""
+
+TOOL_TIMEOUT_SECONDS = 600
+
+MAX_OUTPUT_CHARS = 40_000
+
+MAX_FILE_BYTES = 400_000

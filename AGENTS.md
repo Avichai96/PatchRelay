@@ -21,6 +21,7 @@ PatchRelay turns a development task, bug report, or feature request into a verif
 
 - Follow the FastForge scaffold conventions and the existing code style. Prefer a focused diff and reuse existing behavior.
 - Keep domain rules independent of framework, model provider, GitHub, and telemetry APIs. Place provider-specific code behind the interfaces required by the design. Add abstractions when they clarify an existing boundary or support a required substitution.
+- Imports are absolute (`from app.x.y import z`); ruff bans relative imports. Enums live in the `types.py` of their package and module-level constants in its `constants.py`.
 - Use typed schemas for API requests, tool inputs and outputs, run snapshots, and events. Validate external data at the boundary.
 - Persist task state and recovery data in PatchRelay-owned schemas. Treat model sessions and framework checkpoints as implementation details. Verify replay and recovery whenever you change execution or event delivery.
 - Preserve user changes and Git history. Obtain explicit authorization before publishing changes or performing destructive Git operations.

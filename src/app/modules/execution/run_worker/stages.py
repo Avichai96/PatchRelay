@@ -24,8 +24,21 @@ from app.modules.execution.agents import (
 from app.modules.execution.domain.profile import RepositoryProfile
 from app.modules.execution.domain.provider import ModelProvider
 from app.modules.execution.domain.result import StageResult
+from app.modules.execution.domain.selection import (
+    ModelPlan,
+    ModelSelection,
+)
 from app.modules.execution.domain.snapshot import CheckResult, RunSnapshot
 from app.modules.execution.domain.types import CheckStatus, Stage, StageOutcome
+from app.modules.execution.run_worker.constants import (
+    MAX_CONTEXT_DIFF_CHARS,
+    STEP_TRAILER,
+)
+from app.modules.execution.run_worker.profiles import ProfileError, ProfileStore
+from app.modules.execution.run_worker.registry import (
+    ProviderRegistry,
+    ProviderUnavailableError,
+)
 from app.modules.execution.tools.base import (
     Tool,
     Toolbox,
@@ -41,11 +54,6 @@ from app.modules.execution.tools.files import (
     TextFile,
 )
 from app.modules.execution.tools.workspace import Workspace
-
-from .profiles import ProfileError, ProfileStore
-
-STEP_TRAILER = "PatchRelay-Step"
-MAX_CONTEXT_DIFF_CHARS = 100_000
 
 
 @dataclass(frozen=True)
@@ -76,14 +84,14 @@ class StageExecutor:
 
     def __init__(
         self,
-        provider: ModelProvider,
+        providers: ProviderRegistry,
         profiles: ProfileStore,
         worktree_root: Path,
         *,
         git: GitClient | None = None,
         docker: DockerClient | None = None,
     ) -> None:
-        self.provider = provider
+        self.providers = providers
         self.profiles = profiles
         self.worktree_root = worktree_root
         self.git = git or GitClient()
@@ -98,7 +106,6 @@ class StageExecutor:
             profile = self.profiles.get(snapshot.task.repository)
         except ProfileError as error:
             return self._blocked(str(error))
-        job = StageJob(snapshot, snapshot.in_flight.operation_id, profile, hooks)
         handlers = {
             Stage.PLANNING: self._plan,
             Stage.IMPLEMENTING: self._implement,
@@ -106,7 +113,12 @@ class StageExecutor:
             Stage.REVIEWING: self._review,
             Stage.DELIVERING: self._deliver,
         }
-        return await handlers[snapshot.stage](job)
+        job = StageJob(snapshot, snapshot.in_flight.operation_id, profile, hooks)
+        try:
+            return await handlers[snapshot.stage](job)
+        except ProviderUnavailableError as error:
+            # Retrying cannot install or configure a provider.
+            return self._blocked(str(error))
 
     async def _plan(self, job: StageJob) -> StageResult:
         repository = job.profile.path
@@ -120,14 +132,34 @@ class StageExecutor:
             base = await self.git.resolve(repository, branch)
         async with self._worktree(job, base) as workspace:
             agent = PlannerAgent(
-                self.provider,
+                *self._model(job, PlannerAgent.stage),
                 self._toolbox(PlannerAgent.tool_names, job, workspace, base),
             )
             context = await self._context(job, workspace)
             result = await agent.run(job.snapshot, job.operation_id, context)
+        plan, notes = self._pin(job)
+        summary = " ".join([result.summary, *notes])[:4000]
         return result.model_copy(
-            update={"branch": branch, "base_sha": base, "head_sha": base}
+            update={
+                "branch": branch,
+                "base_sha": base,
+                "head_sha": base,
+                "models": plan,
+                "summary": summary,
+            }
         )
+
+    def _pin(self, job: StageJob) -> tuple[ModelPlan, tuple[str, ...]]:
+        layers = (job.snapshot.requested_models, job.profile.models)
+        return self.providers.catalog.pin(layers, self.providers.default)
+
+    def _model(
+        self, job: StageJob, stage: Stage
+    ) -> tuple[ModelProvider, ModelSelection]:
+        """Return the adapter and selection of a stage; the pinned plan decides."""
+        plan = job.snapshot.models or self._pin(job)[0]
+        selection = plan.stages[stage]
+        return self.providers.get(selection.provider), selection
 
     async def _implement(self, job: StageJob) -> StageResult:
         repository, branch, base, head = self._refs(job)
@@ -137,7 +169,7 @@ class StageExecutor:
             return await self._adopt(job, current, step)
         async with self._worktree(job, head) as workspace:
             agent = ImplementerAgent(
-                self.provider,
+                *self._model(job, ImplementerAgent.stage),
                 self._toolbox(ImplementerAgent.tool_names, job, workspace, base),
             )
             context = await self._context(job, workspace)
@@ -212,7 +244,7 @@ class StageExecutor:
         diff = await self.git.diff(repository, base, head)
         async with self._worktree(job, head) as workspace:
             agent = ReviewerAgent(
-                self.provider,
+                *self._model(job, ReviewerAgent.stage),
                 self._toolbox(ReviewerAgent.tool_names, job, workspace, base),
             )
             context = await self._context(job, workspace, diff=diff)

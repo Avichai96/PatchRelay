@@ -7,6 +7,7 @@ import pytest
 from app.modules.execution.agents import ReviewerAgent
 from app.modules.execution.agents.reviewer import ReviewAnswer
 from app.modules.execution.domain.provider import Usage
+from app.modules.execution.domain.selection import ModelSelection
 from app.modules.execution.domain.snapshot import Finding
 from app.modules.execution.domain.types import Severity, StageOutcome
 from app.modules.execution.tools.base import Toolbox, ToolError
@@ -16,6 +17,9 @@ from app.modules.execution.tools.workspace import Workspace
 
 async def ignore(tool: str, target: str, succeeded: bool) -> None:
     pass
+
+
+SELECTION = ModelSelection(provider="fake", model="fake")
 
 
 @pytest.fixture
@@ -68,11 +72,11 @@ async def test_a_tool_that_was_not_given_does_not_exist(root: Path) -> None:
     assert failed
     assert "no tool" in output
     with pytest.raises(ValueError, match="may not use"):
-        ReviewerAgent(None, Toolbox((ApplyPatch(Workspace(root)),), ignore))
+        ReviewerAgent(None, SELECTION, Toolbox((ApplyPatch(Workspace(root)),), ignore))
 
 
 def test_a_blocking_finding_overrides_the_reviewers_verdict(root: Path) -> None:
-    reviewer = ReviewerAgent(None, Toolbox((), ignore))
+    reviewer = ReviewerAgent(None, SELECTION, Toolbox((), ignore))
     finding = Finding(severity=Severity.BLOCKING, file="a.py", rationale="wrong")
     answer = ReviewAnswer(outcome="passed", summary="lgtm", findings=[finding])
     result = reviewer.to_result(answer, Usage())

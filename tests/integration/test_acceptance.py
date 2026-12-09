@@ -44,7 +44,7 @@ def test_a_submitted_task_is_completed_by_a_worker(api, stack) -> None:
 
     assert run["status"] == "completed"
     assert run["lease_owner"] is None
-    assert run["snapshot"]["result"]["provider"] == "fake"
+    assert run["snapshot"]["result"]["provider"] == "fake:fake"
     assert [s["stage"] for s in run["snapshot"]["completed_steps"]] == STAGES
     events = decode(api.events(run_id))
     assert [e["seq"] for e in events] == list(range(1, run["last_event_seq"] + 1))

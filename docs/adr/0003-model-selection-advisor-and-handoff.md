@@ -21,8 +21,12 @@ Bedrock thinking or effort settings). An unsupported level degrades to the neare
 and the event log records that it did. Defaults are set per stage in the repository
 profile; `POST /tasks` may override them.
 
-`ModelProvider` gains declared capabilities (effort levels, tool use, caching). The
-worker reads capabilities, never provider names.
+The catalog (`run_worker/models.toml`) declares the effort levels of known models; the
+worker reads it, never provider names. A model missing from it keeps the effort as
+requested. The planning stage resolves the task's request, the repository profile and
+the worker default into one pinned plan stored in the snapshot, so a resumed run keeps
+its models. A `ProviderRegistry` builds adapters lazily; one that is missing or not
+configured blocks the run instead of retrying.
 
 ## Executor and advisor
 

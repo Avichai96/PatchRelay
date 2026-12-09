@@ -2,9 +2,8 @@
 
 from app.client.docker_client import DockerClient
 from app.modules.execution.domain.profile import CheckSpec
-
-from .base import Tool, ToolError, ToolInput
-from .workspace import Workspace
+from app.modules.execution.tools.base import Tool, ToolError, ToolInput
+from app.modules.execution.tools.workspace import Workspace
 
 
 class RunCheckInput(ToolInput):

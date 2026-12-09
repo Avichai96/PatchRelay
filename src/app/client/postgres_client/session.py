@@ -6,7 +6,7 @@ from sqlalchemy import SQLColumnExpression, func, literal
 from sqlmodel import SQLModel, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from .constants import DEFAULT_SEARCH_LIMIT
+from app.client.postgres_client.constants import DEFAULT_SEARCH_LIMIT
 
 
 class PostgresSession(AsyncSession):

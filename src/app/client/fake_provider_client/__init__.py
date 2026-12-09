@@ -1,6 +1,6 @@
 """A deterministic ModelProvider that calls no model, for M1 and for tests."""
 
-from .client import FakeProviderClient
-from .config import FakeProviderConfig
+from app.client.fake_provider_client.client import FakeProviderClient
+from app.client.fake_provider_client.config import FakeProviderConfig
 
 __all__ = ["FakeProviderClient", "FakeProviderConfig"]

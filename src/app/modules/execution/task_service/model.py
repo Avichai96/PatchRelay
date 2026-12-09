@@ -7,7 +7,7 @@ from sqlalchemy import DateTime, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field, SQLModel
 
-from .constants import TITLE_MAX_LENGTH
+from app.modules.execution.task_service.constants import TITLE_MAX_LENGTH
 
 
 class Task(SQLModel, table=True):

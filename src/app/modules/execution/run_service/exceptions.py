@@ -1,6 +1,6 @@
 """Errors raised by the run service; routes map each to an HTTP error."""
 
-from .types import RunId
+from app.modules.execution.run_service.types import RunId
 
 
 class RunError(Exception):
