@@ -15,6 +15,8 @@ class StageResult(FrozenModel):
     outcome: StageOutcome
     summary: str = Field(max_length=4000)
     usage: Usage = Usage()
+    # What the advisor consumed during this stage, not part of usage.
+    advisor_usage: Usage = Usage()
     plan: tuple[str, ...] = ()
     branch: str | None = None
     base_sha: str | None = None

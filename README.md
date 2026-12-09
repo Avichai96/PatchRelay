@@ -53,6 +53,15 @@ shell (keys never go in a file in git):
 export RUN_WORKER_DEFAULT_MODEL=openai:<model>@medium OPENAI_API_KEY=<key>
 ```
 
+An advisor is a second model that guides the one doing the work, for example a strong
+model advising a cheaper one. Set it with `RUN_WORKER_DEFAULT_ADVISOR=provider:model[@effort]`,
+`advisor` in a profile's `models`, or `"models": {"advisor": {...}}` in a task; the task outranks the profile, which
+outranks the worker default. The advisor never uses tools. The implementer
+is always advised before it starts and before each repair, and may ask it up to two more
+times per stage through `ask_advisor`; the planner may ask too. Its tokens are budgeted
+apart (`advisor_tokens_remaining`) and logged as `advisor_usage` on each completed stage.
+If the advisor fails, the stage goes on without advice and its context says so.
+
 For Bedrock, use `bedrock:<model id or inference profile>@effort`. Credentials come
 from boto3's usual lookup (a profile, environment or SSO), never from this repository;
 `BEDROCK_REGION` (default `us-east-1`) and `BEDROCK_PROFILE` pick where and as whom.

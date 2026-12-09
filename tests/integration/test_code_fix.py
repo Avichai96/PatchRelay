@@ -8,7 +8,7 @@ import asyncio
 import pytest
 
 from app.client.fake_provider_client import FakeProviderClient, FakeProviderConfig
-from app.modules.execution.domain.provider import ProviderRequest
+from app.modules.execution.domain.provider import ProviderError, ProviderRequest, Usage
 from app.modules.execution.domain.selection import ModelPlan, ModelSelection
 from app.modules.execution.domain.types import Decision, Effort, Stage
 from app.modules.execution.run_service.schema import ApprovalCreate
@@ -27,6 +27,10 @@ WRONG = {"path": "calc.py", "old_text": "a - b", "new_text": "a * b"}
 REPAIR = {"path": "calc.py", "old_text": "a * b", "new_text": "a + b"}
 
 
+def is_advice(request: ProviderRequest) -> bool:
+    return any(tool.name == "advise" for tool in request.tools)
+
+
 class ScriptedProvider(FakeProviderClient):
     """The fake provider, with the implementer's patches chosen by the test."""
 
@@ -37,7 +41,7 @@ class ScriptedProvider(FakeProviderClient):
 
     def script(self, request: ProviderRequest) -> list:
         self.requests.append(request)
-        if request.stage is not Stage.IMPLEMENTING:
+        if request.stage is not Stage.IMPLEMENTING or is_advice(request):
             return super().script(request)
         finish = {"outcome": "passed", "summary": "fixed", "commit_type": "fix"}
         return [("apply_patch", self.patches.pop(0)), ("finish", finish)]
@@ -289,3 +293,110 @@ async def test_a_provider_that_is_not_installed_blocks_the_run(postgres, buggy) 
     assert run.status == "blocked"
     assert "stage.errored" not in [e.type for e in events]
     assert "not installed" in run.snapshot["completed_steps"][0]["summary"]
+
+
+ADVISOR = ModelSelection(provider="fake", model="advisor", effort=Effort.HIGH)
+
+
+class AdvisedProvider(ScriptedProvider):
+    """Charges tokens for advice, or fails it, as the test chooses."""
+
+    def __init__(self, *patches: dict[str, str], fail_advice: bool = False) -> None:
+        super().__init__(*patches)
+        self.fail_advice = fail_advice
+
+    def open(self, request: ProviderRequest):
+        session = super().open(request)
+        if not is_advice(request):
+            return session
+        if self.fail_advice:
+            raise ProviderError("the advisor is down")
+        return CostlySession(session)
+
+    def advice(self) -> list[ProviderRequest]:
+        return [r for r in self.requests if is_advice(r)]
+
+
+class CostlySession:
+    """Adds a fixed cost to every turn of the session it wraps."""
+
+    def __init__(self, session) -> None:
+        self.session = session
+
+    async def send(self, results):
+        turn = await self.session.send(results)
+        return turn.model_copy(
+            update={"usage": Usage(input_tokens=100, output_tokens=20)}
+        )
+
+
+async def test_the_advisor_guides_the_implementer_and_costs_apart(
+    postgres, buggy
+) -> None:
+    run_id = await submit(postgres, ModelPlan(advisor=ADVISOR))
+    provider = AdvisedProvider(FIX)
+
+    await worker_for(postgres, buggy, provider).run_once()
+
+    run, events = await load(postgres, run_id)
+    assert run.status == "waiting_for_approval"
+    assert run.snapshot["models"]["advisor"]["model"] == "advisor"
+    (asked,) = provider.advice()
+    assert asked.selection == ADVISOR
+    assert asked.stage is Stage.IMPLEMENTING
+    assert [tool.name for tool in asked.tools] == ["advise"]
+    implementing = next(
+        r
+        for r in provider.requests
+        if r.stage is Stage.IMPLEMENTING and not is_advice(r)
+    )
+    assert "Fake guidance for implementing" in implementing.context
+    assert "ask_advisor" in [tool.name for tool in implementing.tools]
+    budget = run.snapshot["budget"]
+    assert budget["advisor_tokens_remaining"] == 200_000 - 120
+    assert budget["tokens_remaining"] == 2_000_000
+    done = [e for e in events if e.type == "stage.completed"]
+    spent = {e.stage: e.data["advisor_usage"]["input_tokens"] for e in done}
+    assert spent["implementing"] == 100
+    assert spent["planning"] == 0
+
+
+async def test_a_repair_asks_the_advisor_about_the_feedback(postgres, buggy) -> None:
+    run_id = await submit(postgres, ModelPlan(advisor=ADVISOR))
+    provider = AdvisedProvider(WRONG, REPAIR)
+
+    await worker_for(postgres, buggy, provider).run_once()
+
+    run, _ = await load(postgres, run_id)
+    assert run.status == "waiting_for_approval"
+    first, second = provider.advice()
+    assert "Feedback needs a repair" not in first.context
+    assert "Feedback needs a repair" in second.context.rsplit("## Question", 1)[1]
+
+
+async def test_an_advisor_that_fails_does_not_stop_the_run(postgres, buggy) -> None:
+    run_id = await submit(postgres, ModelPlan(advisor=ADVISOR))
+    provider = AdvisedProvider(FIX, fail_advice=True)
+
+    await worker_for(postgres, buggy, provider).run_once()
+
+    run, _ = await load(postgres, run_id)
+    assert run.status == "waiting_for_approval"
+    implementing = next(
+        r
+        for r in provider.requests
+        if r.stage is Stage.IMPLEMENTING and not is_advice(r)
+    )
+    assert "Unavailable: the advisor is down" in implementing.context
+
+
+async def test_a_run_without_an_advisor_never_asks(postgres, buggy) -> None:
+    run_id = await submit(postgres)
+    provider = AdvisedProvider(FIX)
+
+    await worker_for(postgres, buggy, provider).run_once()
+
+    run, _ = await load(postgres, run_id)
+    assert provider.advice() == []
+    assert run.snapshot["models"]["advisor"] is None
+    assert run.snapshot["budget"]["advisor_tokens_remaining"] == 200_000

@@ -96,3 +96,22 @@ def test_a_snapshot_stored_before_model_selection_still_loads() -> None:
     loaded = RunSnapshot.model_validate(stored)
     assert loaded.models is None
     assert loaded.status is RunStatus.QUEUED
+
+
+def test_the_advisor_comes_from_the_highest_layer_and_its_effort_degrades() -> None:
+    task = ModelPlan(
+        advisor=ModelSelection(provider="p", model="small", effort=Effort.HIGH)
+    )
+    worker = ModelPlan(advisor=ModelSelection(provider="p", model="big"))
+
+    plan, notes = CATALOG.pin((task, None, worker), FALLBACK)
+
+    assert plan.advisor == ModelSelection(
+        provider="p", model="small", effort=Effort.LOW
+    )
+    assert any(note.startswith("advisor:") for note in notes)
+
+
+def test_no_layer_naming_an_advisor_means_no_advice() -> None:
+    plan, _ = CATALOG.pin((None, ModelPlan(), ModelPlan(advisor=None)), FALLBACK)
+    assert plan.advisor is None

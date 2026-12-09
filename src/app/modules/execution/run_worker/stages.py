@@ -17,12 +17,14 @@ from uuid import uuid4
 from app.client.docker_client import DockerClient
 from app.client.git_client import GitClient, GitClientError
 from app.modules.execution.agents import (
+    Advisor,
     ImplementerAgent,
     PlannerAgent,
     ReviewerAgent,
 )
+from app.modules.execution.agents.constants import ASK_LIMIT
 from app.modules.execution.domain.profile import RepositoryProfile
-from app.modules.execution.domain.provider import ModelProvider
+from app.modules.execution.domain.provider import ModelProvider, ProviderError
 from app.modules.execution.domain.result import StageResult
 from app.modules.execution.domain.selection import (
     ModelPlan,
@@ -39,6 +41,7 @@ from app.modules.execution.run_worker.registry import (
     ProviderRegistry,
     ProviderUnavailableError,
 )
+from app.modules.execution.tools.advice import AskAdvisor
 from app.modules.execution.tools.base import (
     Tool,
     Toolbox,
@@ -73,6 +76,8 @@ class StageJob:
     operation_id: str
     profile: RepositoryProfile
     hooks: StageHooks
+    # Collects what advice cost; None when the run has no advisor.
+    advisor: Advisor | None = None
 
 
 class StageExecutor:
@@ -113,12 +118,21 @@ class StageExecutor:
             Stage.REVIEWING: self._review,
             Stage.DELIVERING: self._deliver,
         }
-        job = StageJob(snapshot, snapshot.in_flight.operation_id, profile, hooks)
         try:
-            return await handlers[snapshot.stage](job)
+            job = StageJob(
+                snapshot,
+                snapshot.in_flight.operation_id,
+                profile,
+                hooks,
+                self._advisor(snapshot, profile),
+            )
+            result = await handlers[snapshot.stage](job)
         except ProviderUnavailableError as error:
             # Retrying cannot install or configure a provider.
             return self._blocked(str(error))
+        if job.advisor is None:
+            return result
+        return result.model_copy(update={"advisor_usage": job.advisor.usage})
 
     async def _plan(self, job: StageJob) -> StageResult:
         repository = job.profile.path
@@ -131,11 +145,13 @@ class StageExecutor:
         if not await self.git.move_branch(repository, branch, base):
             base = await self.git.resolve(repository, branch)
         async with self._worktree(job, base) as workspace:
+            context = await self._context(job, workspace)
+            if job.advisor is not None:
+                job.advisor.context = context
             agent = PlannerAgent(
                 *self._model(job, PlannerAgent.stage),
                 self._toolbox(PlannerAgent.tool_names, job, workspace, base),
             )
-            context = await self._context(job, workspace)
             result = await agent.run(job.snapshot, job.operation_id, context)
         plan, notes = self._pin(job)
         summary = " ".join([result.summary, *notes])[:4000]
@@ -150,7 +166,17 @@ class StageExecutor:
         )
 
     def _pin(self, job: StageJob) -> tuple[ModelPlan, tuple[str, ...]]:
-        layers = (job.snapshot.requested_models, job.profile.models)
+        return self._pin_for(job.snapshot, job.profile)
+
+    def _pin_for(
+        self, snapshot: RunSnapshot, profile: RepositoryProfile
+    ) -> tuple[ModelPlan, tuple[str, ...]]:
+        # The worker's own advisor is the last layer, after task and repository.
+        layers = (
+            snapshot.requested_models,
+            profile.models,
+            ModelPlan(advisor=self.providers.advisor),
+        )
         return self.providers.catalog.pin(layers, self.providers.default)
 
     def _model(
@@ -161,6 +187,40 @@ class StageExecutor:
         selection = plan.stages[stage]
         return self.providers.get(selection.provider), selection
 
+    def _advisor(
+        self, snapshot: RunSnapshot, profile: RepositoryProfile
+    ) -> Advisor | None:
+        plan = snapshot.models or self._pin_for(snapshot, profile)[0]
+        if plan.advisor is None or snapshot.stage is None or snapshot.in_flight is None:
+            return None
+        return Advisor(
+            self.providers.get(plan.advisor.provider),
+            plan.advisor,
+            stage=snapshot.stage,
+            operation_id=snapshot.in_flight.operation_id,
+            tokens_remaining=snapshot.budget.advisor_tokens_remaining,
+        )
+
+    @staticmethod
+    async def _consult(job: StageJob, context: str) -> str:
+        """Ask for guidance before implementing, or before repairing on feedback.
+
+        An advisor that cannot answer costs the run its advice, not the stage.
+        """
+        if job.advisor is None:
+            return context
+        job.advisor.context = context
+        question = (
+            "Feedback needs a repair. Say what is wrong and how to fix it."
+            if job.snapshot.feedback
+            else "Say how to implement the plan, and what could go wrong."
+        )
+        try:
+            guidance = await job.advisor.consult(question)
+        except (ProviderError, ToolError) as error:
+            return f"{context}\n\n## Advisor guidance\nUnavailable: {error}"
+        return f"{context}\n\n## Advisor guidance\n{guidance}"
+
     async def _implement(self, job: StageJob) -> StageResult:
         repository, branch, base, head = self._refs(job)
         step = f"{job.snapshot.run_id}:{len(job.snapshot.completed_steps)}"
@@ -168,11 +228,12 @@ class StageExecutor:
         if current != head:
             return await self._adopt(job, current, step)
         async with self._worktree(job, head) as workspace:
+            context = await self._context(job, workspace)
+            context = await self._consult(job, context)
             agent = ImplementerAgent(
                 *self._model(job, ImplementerAgent.stage),
                 self._toolbox(ImplementerAgent.tool_names, job, workspace, base),
             )
-            context = await self._context(job, workspace)
             result = await agent.run(job.snapshot, job.operation_id, context)
             if result.outcome is not StageOutcome.PASSED:
                 return result
@@ -282,6 +343,8 @@ class StageExecutor:
             GetDiff(workspace, self.git, base),
             RunCheck(workspace, self.docker, job.profile.checks),
         )
+        if job.advisor is not None:
+            tools = (*tools, AskAdvisor(job.advisor, ASK_LIMIT))
         allowed = tuple(tool for tool in tools if tool.name in names)
         return Toolbox(allowed, job.hooks.on_tool)
 

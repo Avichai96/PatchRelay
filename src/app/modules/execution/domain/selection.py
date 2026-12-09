@@ -47,6 +47,8 @@ class ModelPlan(FrozenModel):
 
     default: ModelSelection | None = None
     stages: dict[Stage, ModelSelection] = Field(default_factory=dict)
+    # The model that advises the executors; None means no advice.
+    advisor: ModelSelection | None = None
 
     def for_stage(self, stage: Stage) -> ModelSelection | None:
         return self.stages.get(stage) or self.default
@@ -105,4 +107,9 @@ class ModelCatalog:
             stages[stage], note = self.normalize(chosen)
             if note:
                 notes.append(f"{stage}: {note}")
-        return ModelPlan(stages=stages), tuple(notes)
+        advisor = next((p.advisor for p in layers if p and p.advisor), None)
+        if advisor is not None:
+            advisor, note = self.normalize(advisor)
+            if note:
+                notes.append(f"advisor: {note}")
+        return ModelPlan(stages=stages, advisor=advisor), tuple(notes)

@@ -34,6 +34,8 @@ class Budget(FrozenModel):
     max_stage_attempts: int = Field(default=3, ge=1)
     repairs_remaining: int = Field(default=2, ge=0)
     tokens_remaining: int = 2_000_000
+    # Advice is budgeted apart, so it can be capped without stopping the run.
+    advisor_tokens_remaining: int = 200_000
 
 
 class CompletedStep(FrozenModel):

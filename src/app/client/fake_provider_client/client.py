@@ -31,6 +31,8 @@ class FakeProviderClient:
 
     def script(self, request: ProviderRequest) -> list[tuple[str, dict[str, object]]]:
         """Return the calls of one stage, ending with finish."""
+        if any(tool.name == "advise" for tool in request.tools):
+            return [("advise", {"guidance": f"Fake guidance for {request.stage}"})]
         finish: dict[str, object] = {
             "outcome": "passed",
             "summary": f"Fake {request.stage} passed",

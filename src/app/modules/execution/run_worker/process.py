@@ -38,6 +38,9 @@ class WorkerProcess:
                 },
                 CatalogLoader().load(self.config.models_file),
                 ModelSelection.parse(self.config.default_model),
+                ModelSelection.parse(self.config.default_advisor)
+                if self.config.default_advisor
+                else None,
             ),
             ProfileStore(self.config.repositories_file),
             self.config.worktree_root,

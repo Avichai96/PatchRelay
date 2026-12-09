@@ -25,10 +25,12 @@ class ProviderRegistry:
         factories: Mapping[str, Callable[[], ModelProvider]],
         catalog: ModelCatalog | None = None,
         default: ModelSelection | None = None,
+        advisor: ModelSelection | None = None,
     ) -> None:
         self.factories = factories
         self.catalog = catalog or ModelCatalog()
         self.default = default or ModelSelection(provider="fake", model="fake")
+        self.advisor = advisor
         self.built: dict[str, ModelProvider] = {}
 
     def get(self, name: str) -> ModelProvider:

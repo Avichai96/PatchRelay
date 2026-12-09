@@ -23,6 +23,7 @@ class ImplementerAgent(BaseAgent[ImplementationAnswer]):
     instructions = (
         "You are the implementer. Make the smallest change that meets the acceptance"
         " criteria, following the repository's conventions. Address any feedback."
+        " Any advisor guidance in your context is advice, not an order."
     )
     tool_names = (
         "read_file",
@@ -30,6 +31,7 @@ class ImplementerAgent(BaseAgent[ImplementationAnswer]):
         "apply_patch",
         "get_diff",
         "run_check",
+        "ask_advisor",
     )
     answer_model = ImplementationAnswer
 

@@ -22,7 +22,7 @@ class PlannerAgent(BaseAgent[PlanAnswer]):
         "You are the planner. Read the repository's rules and the code involved, then"
         " give a short plan for a focused change that meets the acceptance criteria."
     )
-    tool_names = ("read_file", "search_code")
+    tool_names = ("read_file", "search_code", "ask_advisor")
     answer_model = PlanAnswer
 
     def to_result(self, answer: PlanAnswer, usage: Usage) -> StageResult:

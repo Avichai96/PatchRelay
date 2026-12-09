@@ -35,6 +35,10 @@ class RunWorkerConfig(EnvSettings):
     default_model: str = Field(
         default="fake:fake", validation_alias="RUN_WORKER_DEFAULT_MODEL"
     )
+    # Optional provider:model[@effort] that advises the executors.
+    default_advisor: str | None = Field(
+        default=None, validation_alias="RUN_WORKER_DEFAULT_ADVISOR"
+    )
     # Extra models for the catalog, in the format of run_worker/models.toml.
     models_file: Path | None = Field(
         default=None, validation_alias="RUN_WORKER_MODELS_FILE"
@@ -54,6 +58,8 @@ class RunWorkerConfig(EnvSettings):
     @model_validator(mode="after")
     def check_default_model(self) -> Self:
         ModelSelection.parse(self.default_model)
+        if self.default_advisor:
+            ModelSelection.parse(self.default_advisor)
         return self
 
     @model_validator(mode="after")

@@ -212,7 +212,12 @@ class Workflow:
         budget = snapshot.budget.model_copy(
             update={
                 "tokens_remaining": snapshot.budget.tokens_remaining
-                - result.usage.total
+                - result.usage.total,
+                "advisor_tokens_remaining": max(
+                    0,
+                    snapshot.budget.advisor_tokens_remaining
+                    - result.advisor_usage.total,
+                ),
             }
         )
         learned = {
@@ -265,6 +270,7 @@ class Workflow:
             "summary": result.summary,
             "provider": provider,
             "usage": result.usage.model_dump(),
+            "advisor_usage": result.advisor_usage.model_dump(),
             "head_sha": result.head_sha,
             "checks": [
                 check.model_dump(mode="json", exclude={"output"})
