@@ -8,6 +8,7 @@ wheels/
 
 # Virtual environments
 .venv
+.env
 
 # Each environment's secrets stay out of git, but the local ones are throwaway values compose.yaml shares.
 environment/*/*.secret.env

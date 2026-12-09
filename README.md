@@ -4,15 +4,52 @@ FastAPI app scaffolded with fastforge.
 
 ## Tasks and runs
 
-```bash
-uv run local-run --build --detach --scale worker=2   # migrates, then starts API and workers
-curl -s -X POST http://127.0.0.1:8000/tasks -H 'content-type: application/json' -d '{"title":"Fix the date parser"}'
-curl -s http://127.0.0.1:8000/runs/<run_id>
-curl -N http://127.0.0.1:8000/runs/<run_id>/events       # add -H 'Last-Event-ID: 3' to resume
+Compose runs PostgreSQL, the migrations and the API. The worker runs on the host,
+since it uses your git repositories and starts Docker containers for checks.
+
+Register each repository in `~/.patchrelay/repositories.toml`:
+
+```toml
+[repositories.myproject]
+path = "/absolute/path/to/myproject"
+base_branch = "main"
+protected_paths = [".github/**", "*.lock"]   # globs from the repository root
+
+[[repositories.myproject.checks]]
+id = "tests"
+argv = ["python", "-m", "unittest", "-q"]
+image = "python:3.13-slim"                   # must already hold the dependencies
+timeout_seconds = 300
+# network = true                             # off by default
 ```
 
-M1 uses a fake provider: a run exercises the workflow and changes no code. See
-[the handoff](docs/HANDOFF.md) and [FastForge setup](docs/FASTFORGE.md).
+```bash
+export UV_ENV_FILE="environment/local/local.config.env environment/local/local.secret.env"
+uv run local-run --build --detach
+uv run python -m app.modules.execution.run_worker
+
+curl -s http://127.0.0.1:8000/tasks -H 'content-type: application/json' \
+  -d '{"repository":"myproject","title":"Fix the date parser"}'
+curl -N http://127.0.0.1:8000/runs/<run_id>/events       # -H 'Last-Event-ID: 3' resumes
+curl -s http://127.0.0.1:8000/runs/<run_id>              # snapshot.approval_request
+curl -s http://127.0.0.1:8000/runs/<run_id>/approvals -H 'content-type: application/json' \
+  -d '{"request_id":"...","head_sha":"...","decision":"approved"}'
+```
+
+An approved change stays on the local branch `patchrelay/<run_id>`; nothing is pushed
+or merged. Use `"decision":"changes_requested"` with a `comment` to send it back.
+
+Checks see the repository read-only at `/workspace`, with a writable `/tmp`.
+
+The default provider is `fake`: it only adds a note file. For a real model, in the
+worker's shell (the key never goes in a file in git):
+
+```bash
+export RUN_WORKER_PROVIDER=openai OPENAI_MODEL=<model> OPENAI_API_KEY=<key>
+```
+
+That sends the task, repository files the agents read, the diff and check output to
+OpenAI.
 
 ## Run
 

@@ -31,6 +31,8 @@ class TaskCreate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    # The name of a repository profile, never a path.
+    repository: str = Field(max_length=64, pattern=r"^[a-z0-9][a-z0-9._-]*$")
     title: str = Field(min_length=1, max_length=TITLE_MAX_LENGTH, pattern=NO_NUL)
     description: str = Field(
         default="", max_length=DESCRIPTION_MAX_LENGTH, pattern=NO_NUL

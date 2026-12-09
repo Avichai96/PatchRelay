@@ -48,20 +48,5 @@ services:
       postgres:
         condition: service_healthy
 
-  worker:
-    build: .
-    command: ["python", "-m", "app.modules.execution.run_worker"]
-    env_file:
-      - environment/local/local.config.env
-      - environment/local/local.secret.env
-    environment:
-      POSTGRES_HOST: postgres
-      POSTGRES_PORT: "5432"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      migrate:
-        condition: service_completed_successfully
-
 volumes:
   postgres-data:

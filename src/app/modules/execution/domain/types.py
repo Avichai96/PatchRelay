@@ -6,7 +6,7 @@ from enum import StrEnum
 class RunStatus(StrEnum):
     """The state of a run as a whole, stored apart from its current stage.
 
-    M1 reaches queued, running, completed, blocked and failed.
+    waiting_for_input, publishing and cancelled belong to later milestones.
     """
 
     QUEUED = "queued"
@@ -31,6 +31,8 @@ class Stage(StrEnum):
     IMPLEMENTING = "implementing"
     CHECKING = "checking"
     REVIEWING = "reviewing"
+    # Runs after approval: confirm the approved head and report the local result.
+    DELIVERING = "delivering"
 
 
 class StageOutcome(StrEnum):
@@ -39,6 +41,29 @@ class StageOutcome(StrEnum):
     PASSED = "passed"
     CHANGES_NEEDED = "changes_needed"
     BLOCKED = "blocked"
+
+
+class CheckStatus(StrEnum):
+    """How one registered check ended."""
+
+    PASSED = "passed"
+    FAILED = "failed"
+    # It never gave a verdict: it could not start, or ran out of time.
+    BLOCKED = "blocked"
+
+
+class Severity(StrEnum):
+    """Whether a review finding stops the run from reaching approval."""
+
+    BLOCKING = "blocking"
+    ADVISORY = "advisory"
+
+
+class Decision(StrEnum):
+    """What the owner answered to an approval request."""
+
+    APPROVED = "approved"
+    CHANGES_REQUESTED = "changes_requested"
 
 
 class EventType(StrEnum):
@@ -50,6 +75,11 @@ class EventType(StrEnum):
     STAGE_STARTED = "stage.started"
     STAGE_COMPLETED = "stage.completed"
     STAGE_ERRORED = "stage.errored"
+    TOOL_CALLED = "tool.called"
+    APPROVAL_REQUESTED = "approval.requested"
+    APPROVAL_GRANTED = "approval.granted"
+    APPROVAL_INVALIDATED = "approval.invalidated"
+    CHANGES_REQUESTED = "approval.changes_requested"
     RUN_COMPLETED = "run.completed"
     RUN_BLOCKED = "run.blocked"
     RUN_FAILED = "run.failed"

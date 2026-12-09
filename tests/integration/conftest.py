@@ -19,6 +19,7 @@ import httpx
 import pytest
 
 from app.client.postgres_client import PostgresClient, PostgresConfig
+from tests.repos import PASSING_TEST, DemoRepository
 
 ROOT = Path(__file__).resolve().parents[2]
 DATABASE = "patchrelay_test"
@@ -48,8 +49,9 @@ class Database:
 class Stack:
     """Starts API and worker processes against the test database, and stops them."""
 
-    def __init__(self, logs: Path) -> None:
+    def __init__(self, logs: Path, repository: DemoRepository) -> None:
         self.logs = logs
+        self.repository = repository
         self.processes: list[subprocess.Popen[bytes]] = []
 
     def start(
@@ -75,6 +77,9 @@ class Stack:
             "RUN_WORKER_HEARTBEAT_SECONDS": str(lease / 5),
             "RUN_WORKER_POLL_SECONDS": "0.1",
             "FAKE_PROVIDER_DELAY_SECONDS": str(delay),
+            "RUN_WORKER_PROVIDER": "fake",
+            "RUN_WORKER_REPOSITORIES_FILE": str(self.repository.profiles),
+            "RUN_WORKER_WORKTREE_ROOT": str(self.repository.worktrees),
         }
         return self.start(name, ["app.modules.execution.run_worker"], env)
 
@@ -117,7 +122,8 @@ class Api:
         self.client = httpx.Client(base_url=url, timeout=10)
 
     def submit(self, title: str = "Fix the bug") -> str:
-        response = self.client.post("/tasks", json={"title": title})
+        body = {"repository": "demo", "title": title}
+        response = self.client.post("/tasks", json=body)
         assert response.status_code == 201, response.text
         return response.json()["run_id"]
 
@@ -125,6 +131,18 @@ class Api:
         response = self.client.get(f"/runs/{run_id}")
         assert response.status_code == 200, response.text
         return response.json()
+
+    def decide(
+        self, run_id: str, decision: str = "approved", **changes: str
+    ) -> httpx.Response:
+        """Answer the run's open approval request."""
+        request = self.run(run_id)["snapshot"]["approval_request"]
+        body = {
+            "request_id": request["request_id"],
+            "head_sha": request["head_sha"],
+            "decision": decision,
+        }
+        return self.client.post(f"/runs/{run_id}/approvals", json=body | changes)
 
     def wait(self, run_id: str, ready, timeout: float = 30) -> dict[str, Any]:
         deadline = time.monotonic() + timeout
@@ -180,13 +198,21 @@ def migrated() -> Database:
 
 @pytest.fixture
 def database(migrated: Database) -> Database:
-    asyncio.run(migrated.execute("TRUNCATE tasks, runs, run_events"))
+    asyncio.run(migrated.execute("TRUNCATE tasks, runs, run_events, approvals"))
     return migrated
 
 
 @pytest.fixture
-def stack(database: Database, tmp_path: Path) -> Iterator[Stack]:
-    stack = Stack(tmp_path)
+def repository(tmp_path: Path) -> DemoRepository:
+    # The fake provider fixes nothing, so the checks must pass as they are.
+    return DemoRepository(tmp_path, test=PASSING_TEST)
+
+
+@pytest.fixture
+def stack(
+    database: Database, tmp_path: Path, repository: DemoRepository
+) -> Iterator[Stack]:
+    stack = Stack(tmp_path, repository)
     yield stack
     stack.stop()
 

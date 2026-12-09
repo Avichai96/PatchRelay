@@ -94,6 +94,11 @@ class PostgresClient:
                         "command_timeout": self.config.command_timeout,
                         # Every connection gets it, so `<%` in fuzzy_search follows it.
                         "server_settings": {
+                            # PostgreSQL ends a transaction left open and silent,
+                            # releasing its row locks. In milliseconds.
+                            "idle_in_transaction_session_timeout": str(
+                                int(self.config.idle_transaction_seconds * 1000)
+                            ),
                             "pg_trgm.word_similarity_threshold": str(
                                 self.config.fuzzy_threshold
                             ),

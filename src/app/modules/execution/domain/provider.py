@@ -1,40 +1,75 @@
-"""The ModelProvider boundary: product-defined context in, structured response out."""
+"""The ModelProvider boundary: product-defined context and tools, in and out.
+
+A provider only chooses tool calls. The application runs them and keeps the state
+needed to resume; an adapter's conversation lives only as long as its session.
+"""
 
 from typing import Protocol
 
-from pydantic import Field
+from pydantic import Field, JsonValue
 
-from .snapshot import CompletedStep, FrozenModel, TaskSpec
-from .types import Stage, StageOutcome
+from .snapshot import FrozenModel
+from .types import Stage
+
+
+class ToolDefinition(FrozenModel):
+    """A tool offered to the model, with the JSON Schema of its input."""
+
+    name: str
+    description: str
+    input_schema: dict[str, JsonValue]
+
+
+class ToolCall(FrozenModel):
+    """The model asking for a tool; arguments are its unvalidated JSON text."""
+
+    call_id: str
+    name: str
+    arguments: str
+
+
+class ToolResult(FrozenModel):
+    """What a tool call returned, handed back on the next turn."""
+
+    call_id: str
+    output: str
+    is_error: bool = False
 
 
 class Usage(FrozenModel):
-    """What one provider call consumed."""
+    """What provider calls consumed."""
 
     input_tokens: int = Field(default=0, ge=0)
     output_tokens: int = Field(default=0, ge=0)
 
+    @property
+    def total(self) -> int:
+        return self.input_tokens + self.output_tokens
+
+    def plus(self, other: "Usage") -> "Usage":
+        return Usage(
+            input_tokens=self.input_tokens + other.input_tokens,
+            output_tokens=self.output_tokens + other.output_tokens,
+        )
+
 
 class ProviderRequest(FrozenModel):
-    """Everything a provider needs for one stage, with no conversation history.
+    """Everything a session starts from, with no earlier conversation.
 
     operation_id is stable per run, stage and attempt.
     """
 
     operation_id: str
     stage: Stage
-    task: TaskSpec
-    plan: tuple[str, ...] = ()
-    completed_steps: tuple[CompletedStep, ...] = ()
+    instructions: str
+    context: str
+    tools: tuple[ToolDefinition, ...]
 
 
-class ProviderResponse(FrozenModel):
-    """A provider's structured answer for one stage."""
+class ProviderTurn(FrozenModel):
+    """One answer of the model: the tools it wants, and what the answer cost."""
 
-    outcome: StageOutcome
-    summary: str = Field(max_length=4000)
-    # Only the planning stage fills it.
-    plan: tuple[str, ...] = ()
+    tool_calls: tuple[ToolCall, ...]
     usage: Usage = Usage()
 
 
@@ -45,10 +80,18 @@ class ProviderError(Exception):
     """
 
 
+class ProviderSession(Protocol):
+    """One stage's conversation with a model."""
+
+    async def send(self, results: tuple[ToolResult, ...]) -> ProviderTurn:
+        """Return the next turn; the first send has no results."""
+        ...
+
+
 class ModelProvider(Protocol):
     """What the worker needs from a model; adapters implement it."""
 
     @property
     def name(self) -> str: ...
 
-    async def complete(self, request: ProviderRequest) -> ProviderResponse: ...
+    def open(self, request: ProviderRequest) -> ProviderSession: ...

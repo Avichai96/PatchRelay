@@ -1,18 +1,34 @@
 """The transition rules of a run; pure, so they are tested without any service."""
 
+import hashlib
+import json
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from pydantic import JsonValue
 
 from .events import NewEvent, Transition
-from .provider import ProviderRequest, ProviderResponse
-from .snapshot import CompletedStep, Operation, RunResult, RunSnapshot, TaskSpec
-from .types import EventType, RunStatus, Stage, StageOutcome
+from .result import StageResult
+from .snapshot import (
+    Approval,
+    ApprovalRequest,
+    Budget,
+    CompletedStep,
+    Operation,
+    RunResult,
+    RunSnapshot,
+    TaskSpec,
+    Verdict,
+)
+from .types import Decision, EventType, RunStatus, Stage, StageOutcome
 
 STAGES = tuple(Stage)
 # The stages that may send the run back to implementing.
 REPAIRING_STAGES = frozenset((Stage.CHECKING, Stage.REVIEWING))
+# Delivering asks for changes when the approved commit is no longer the head.
+CHANGING_STAGES = REPAIRING_STAGES | {Stage.DELIVERING}
+MAX_DIFF_CHARS = 200_000
+TRUNCATED = "\n[diff truncated: inspect the branch before approving]\n"
 
 
 class InvalidTransitionError(Exception):
@@ -85,60 +101,76 @@ class Workflow:
             data={"operation_id": operation.operation_id},
         )
 
-    def request_for(self, snapshot: RunSnapshot) -> ProviderRequest:
-        if snapshot.in_flight is None:
-            raise InvalidTransitionError("no stage has started")
-        return ProviderRequest(
-            operation_id=snapshot.in_flight.operation_id,
-            stage=snapshot.in_flight.stage,
-            task=snapshot.task,
-            plan=snapshot.plan,
-            completed_steps=snapshot.completed_steps,
-        )
-
     def finish_stage(
-        self, snapshot: RunSnapshot, response: ProviderResponse, *, provider: str
+        self, snapshot: RunSnapshot, result: StageResult, *, provider: str
     ) -> Transition:
         stage = self._current_stage(snapshot)
         if snapshot.in_flight is None:
             raise InvalidTransitionError("no stage has started")
         if (
-            response.outcome is StageOutcome.CHANGES_NEEDED
-            and stage not in REPAIRING_STAGES
+            result.outcome is StageOutcome.CHANGES_NEEDED
+            and stage not in CHANGING_STAGES
         ):
             raise InvalidTransitionError(f"{stage} cannot ask for changes")
-        step = CompletedStep(
-            stage=stage,
-            attempt=snapshot.attempt,
-            summary=response.summary,
-            provider=provider,
-        )
         done = NewEvent(
             type=EventType.STAGE_COMPLETED,
             component="worker",
             stage=stage,
             attempt=snapshot.attempt,
-            data={
-                "outcome": response.outcome.value,
-                "summary": response.summary,
-                "provider": provider,
-                "usage": response.usage.model_dump(),
-            },
+            data=self._evidence(result, provider),
         )
-        snapshot = self._with(
-            snapshot,
-            completed_steps=(*snapshot.completed_steps, step),
-            plan=response.plan or snapshot.plan,
-            in_flight=None,
-        )
-        match response.outcome:
-            case StageOutcome.PASSED:
-                after = self._advance(snapshot, stage, response, provider)
-            case StageOutcome.CHANGES_NEEDED:
-                after = self._repair(snapshot, response)
-            case StageOutcome.BLOCKED:
-                after = self._block(snapshot, response.summary)
+        snapshot = self._record(snapshot, stage, result, provider)
+        if result.outcome is StageOutcome.BLOCKED:
+            after = self._block(snapshot, result.summary)
+        elif snapshot.budget.tokens_remaining <= 0:
+            after = self._block(snapshot, "token budget exhausted")
+        elif result.outcome is StageOutcome.PASSED:
+            after = self._advance(snapshot, stage, result, provider)
+        elif stage is Stage.DELIVERING:
+            after = self._invalidate(snapshot)
+        else:
+            after = self._repair(snapshot, result.feedback)
         return Transition(snapshot=after.snapshot, events=(done, *after.events))
+
+    def decide(self, snapshot: RunSnapshot, verdict: Verdict) -> Transition:
+        """Apply the owner's answer, only to the exact commit they were shown."""
+        self._require(snapshot, RunStatus.WAITING_FOR_APPROVAL)
+        request = snapshot.approval_request
+        if request is None or request.request_id != verdict.request_id:
+            raise InvalidTransitionError("that approval request is not open")
+        if request.head_sha != verdict.head_sha:
+            raise InvalidTransitionError("the head changed since that request")
+        approval = Approval(
+            **verdict.model_dump(),
+            target=request.target,
+            evidence_digest=request.evidence_digest,
+        )
+        snapshot = self._with(snapshot, approvals=(*snapshot.approvals, approval))
+        data: dict[str, JsonValue] = {
+            "request_id": str(verdict.request_id),
+            "head_sha": verdict.head_sha,
+            "actor": verdict.actor,
+        }
+        if verdict.decision is Decision.APPROVED:
+            return self._transition(
+                self._with(snapshot, status=RunStatus.QUEUED),
+                "api",
+                EventType.APPROVAL_GRANTED,
+                data=data,
+            )
+        asked = self._transition(
+            snapshot, "api", EventType.CHANGES_REQUESTED, data=data
+        )
+        # A person chose this round, so it spends no repair and gets a full set of
+        # automatic ones; the token budget still bounds the total.
+        after = self._reimplement(
+            self._with(snapshot, status=RunStatus.QUEUED),
+            verdict.comment or "changes asked",
+            Budget().repairs_remaining,
+        )
+        return Transition(
+            snapshot=after.snapshot, events=(*asked.events, *after.events)
+        )
 
     def stage_error(self, snapshot: RunSnapshot, reason: str) -> Transition:
         """Record a failed attempt, and fail the run once none are left."""
@@ -156,20 +188,115 @@ class Workflow:
         failed = self._fail(snapshot, reason)
         return Transition(snapshot=failed.snapshot, events=(errored, *failed.events))
 
+    def _record(
+        self,
+        snapshot: RunSnapshot,
+        stage: Stage,
+        result: StageResult,
+        provider: str,
+    ) -> RunSnapshot:
+        step = CompletedStep(
+            stage=stage,
+            attempt=snapshot.attempt,
+            summary=result.summary,
+            provider=provider,
+        )
+        budget = snapshot.budget.model_copy(
+            update={
+                "tokens_remaining": snapshot.budget.tokens_remaining
+                - result.usage.total
+            }
+        )
+        learned = {
+            "branch": result.branch,
+            "base_sha": result.base_sha,
+            "head_sha": result.head_sha,
+            "checks": result.checks,
+            "findings": result.findings,
+        }
+        changes: dict[str, Any] = {
+            key: value for key, value in learned.items() if value is not None
+        }
+        if stage is Stage.IMPLEMENTING:
+            changes["feedback"] = ""
+        if stage is Stage.REVIEWING and result.outcome is StageOutcome.PASSED:
+            changes["approval_request"] = self._approval_request(snapshot, result)
+        return self._with(
+            snapshot,
+            completed_steps=(*snapshot.completed_steps, step),
+            plan=result.plan or snapshot.plan,
+            budget=budget,
+            in_flight=None,
+            **changes,
+        )
+
+    @staticmethod
+    def _approval_request(
+        snapshot: RunSnapshot, result: StageResult
+    ) -> ApprovalRequest:
+        if snapshot.head_sha is None or snapshot.branch is None:
+            raise InvalidTransitionError("there is no commit to approve")
+        checks = json.dumps(
+            [check.model_dump(mode="json") for check in snapshot.checks]
+        )
+        return ApprovalRequest(
+            request_id=uuid5(snapshot.run_id, str(len(snapshot.completed_steps))),
+            head_sha=snapshot.head_sha,
+            target=snapshot.branch,
+            diff=result.diff
+            if len(result.diff) <= MAX_DIFF_CHARS
+            else result.diff[:MAX_DIFF_CHARS] + TRUNCATED,
+            evidence_digest=hashlib.sha256(checks.encode()).hexdigest(),
+        )
+
+    @staticmethod
+    def _evidence(result: StageResult, provider: str) -> dict[str, JsonValue]:
+        return {
+            "outcome": result.outcome.value,
+            "summary": result.summary,
+            "provider": provider,
+            "usage": result.usage.model_dump(),
+            "head_sha": result.head_sha,
+            "checks": [
+                check.model_dump(mode="json", exclude={"output"})
+                for check in result.checks or ()
+            ],
+            "findings": [f.model_dump(mode="json") for f in result.findings or ()],
+        }
+
     def _advance(
         self,
         snapshot: RunSnapshot,
         stage: Stage,
-        response: ProviderResponse,
+        result: StageResult,
         provider: str,
     ) -> Transition:
         remaining = STAGES[STAGES.index(stage) + 1 :]
+        if stage is Stage.REVIEWING and snapshot.approval_request is not None:
+            waiting = self._with(
+                snapshot,
+                status=RunStatus.WAITING_FOR_APPROVAL,
+                stage=remaining[0],
+                attempt=0,
+                pending_stages=remaining,
+            )
+            request = snapshot.approval_request
+            return self._transition(
+                waiting,
+                "worker",
+                EventType.APPROVAL_REQUESTED,
+                data={
+                    "request_id": str(request.request_id),
+                    "head_sha": request.head_sha,
+                    "target": request.target,
+                },
+            )
         if remaining:
             advanced = self._with(
                 snapshot, stage=remaining[0], attempt=0, pending_stages=remaining
             )
             return Transition(snapshot=advanced, events=())
-        result = RunResult(summary=response.summary, provider=provider)
+        final = RunResult(summary=result.summary, provider=provider)
         return self._transition(
             self._with(
                 snapshot,
@@ -177,27 +304,52 @@ class Workflow:
                 stage=None,
                 attempt=0,
                 pending_stages=(),
-                result=result,
+                result=final,
             ),
             "worker",
             EventType.RUN_COMPLETED,
-            data=result.model_dump(),
+            data=final.model_dump(),
         )
 
-    def _repair(self, snapshot: RunSnapshot, response: ProviderResponse) -> Transition:
+    def _repair(self, snapshot: RunSnapshot, feedback: str) -> Transition:
         if not snapshot.budget.repairs_remaining:
             return self._block(snapshot, "repair budget exhausted")
+        return self._reimplement(
+            snapshot, feedback, snapshot.budget.repairs_remaining - 1
+        )
+
+    def _reimplement(
+        self, snapshot: RunSnapshot, feedback: str, repairs_remaining: int
+    ) -> Transition:
         budget = snapshot.budget.model_copy(
-            update={"repairs_remaining": snapshot.budget.repairs_remaining - 1}
+            update={"repairs_remaining": repairs_remaining}
         )
         repairing = self._with(
             snapshot,
             stage=Stage.IMPLEMENTING,
             attempt=0,
             budget=budget,
+            feedback=feedback,
+            approval_request=None,
             pending_stages=STAGES[STAGES.index(Stage.IMPLEMENTING) :],
         )
         return Transition(snapshot=repairing, events=())
+
+    def _invalidate(self, snapshot: RunSnapshot) -> Transition:
+        # The new head has no evidence, so it is checked and approved afresh.
+        checking = self._with(
+            snapshot,
+            stage=Stage.CHECKING,
+            attempt=0,
+            approval_request=None,
+            pending_stages=STAGES[STAGES.index(Stage.CHECKING) :],
+        )
+        return self._transition(
+            checking,
+            "worker",
+            EventType.APPROVAL_INVALIDATED,
+            data={"head_sha": snapshot.head_sha},
+        )
 
     def _block(self, snapshot: RunSnapshot, reason: str) -> Transition:
         return self._transition(

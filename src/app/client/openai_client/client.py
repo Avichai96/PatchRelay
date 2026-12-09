@@ -1,0 +1,141 @@
+"""Speak the Responses API statelessly: every request carries the whole stage so far.
+
+With store=false nothing is kept by the API, so the session resends each output item,
+encrypted reasoning included, followed by the results of its tool calls.
+"""
+
+from typing import Any
+
+import httpx
+
+from app.modules.execution.domain.provider import (
+    ProviderRequest,
+    ProviderTurn,
+    ToolCall,
+    ToolResult,
+    Usage,
+)
+
+from .config import OpenAIConfig
+from .exceptions import OpenAIClientError
+
+
+class OpenAIClient:
+    """Implements ModelProvider with raw HTTP requests to POST /responses."""
+
+    name = "openai"
+
+    def __init__(
+        self,
+        config: OpenAIConfig | None = None,
+        *,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self.config = config or OpenAIConfig()
+        self.transport = transport
+
+    def open(self, request: ProviderRequest) -> "OpenAISession":
+        return OpenAISession(self, request)
+
+    async def create_response(self, body: dict[str, Any]) -> dict[str, Any]:
+        key = self.config.api_key.get_secret_value()
+        try:
+            async with httpx.AsyncClient(
+                base_url=self.config.base_url,
+                timeout=self.config.timeout_seconds,
+                transport=self.transport,
+            ) as http:
+                response = await http.post(
+                    "/responses",
+                    json=body,
+                    headers={"Authorization": f"Bearer {key}"},
+                )
+            payload = response.json()
+        except (httpx.HTTPError, ValueError) as error:
+            raise OpenAIClientError(
+                f"the request failed: {type(error).__name__}"
+            ) from error
+        if not isinstance(payload, dict):
+            raise OpenAIClientError("the response is not an object")
+        if response.is_error or payload.get("error"):
+            code = (payload.get("error") or {}).get("code")
+            raise OpenAIClientError(
+                f"the API answered {response.status_code}, code {code}"
+            )
+        return payload
+
+
+class OpenAISession:
+    """One stage's input items, which exist only in this process."""
+
+    def __init__(self, client: OpenAIClient, request: ProviderRequest) -> None:
+        self.client = client
+        self.request = request
+        self.items: list[dict[str, Any]] = [
+            {"role": "user", "content": request.context}
+        ]
+
+    async def send(self, results: tuple[ToolResult, ...]) -> ProviderTurn:
+        self.items += [
+            {
+                "type": "function_call_output",
+                "call_id": result.call_id,
+                "output": f"ERROR: {result.output}"
+                if result.is_error
+                else result.output,
+            }
+            for result in results
+        ]
+        try:
+            payload = await self.client.create_response(self._body())
+            output = payload["output"]
+            calls = tuple(
+                ToolCall(
+                    call_id=item["call_id"],
+                    name=item["name"],
+                    arguments=item["arguments"],
+                )
+                for item in output
+                if item["type"] == "function_call"
+            )
+        except (KeyError, TypeError, ValueError) as error:
+            raise OpenAIClientError("the response has an unexpected shape") from error
+        if not calls:
+            reason = (payload.get("incomplete_details") or {}).get("reason")
+            raise OpenAIClientError(f"no tool call in the response ({reason})")
+        self.items += output
+        return ProviderTurn(tool_calls=calls, usage=self._usage(payload))
+
+    def _body(self) -> dict[str, Any]:
+        return {
+            "model": self.client.config.model,
+            "instructions": self.request.instructions,
+            "input": self.items,
+            "tools": [
+                {
+                    "type": "function",
+                    "name": tool.name,
+                    "description": tool.description,
+                    "parameters": tool.input_schema,
+                    # The application validates every argument itself.
+                    "strict": False,
+                }
+                for tool in self.request.tools
+            ],
+            "tool_choice": "required",
+            "parallel_tool_calls": False,
+            "store": False,
+            "include": ["reasoning.encrypted_content"],
+            "max_output_tokens": self.client.config.max_output_tokens,
+        }
+
+    @staticmethod
+    def _usage(payload: dict[str, Any]) -> Usage:
+        # Read leniently: these field names are not yet verified against the API.
+        usage = payload.get("usage")
+        if not isinstance(usage, dict):
+            return Usage()
+        return Usage(
+            input_tokens=usage.get("input_tokens") or 0,
+            output_tokens=usage.get("output_tokens") or 0,
+        )

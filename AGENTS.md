@@ -13,7 +13,8 @@ PatchRelay turns a development task, bug report, or feature request into a verif
 
 - `src/app/modules/execution/domain/`: run rules, `RunSnapshot v1`, `ModelProvider`. No framework or database imports.
 - `src/app/modules/execution/{task_service,run_service}/`: API, persistence, leases, SSE.
-- `src/app/modules/execution/run_worker/`: the worker process. `src/app/client/`: database and provider adapters.
+- `src/app/modules/execution/agents/`: `BaseAgent` and one subclass per role. `tools/`: what a model may call.
+- `src/app/modules/execution/run_worker/`: the worker process, stage execution and LangGraph routing. `src/app/client/`: database, git, Docker and provider adapters.
 - Checks: `uv run format`, `uv run --with mypy mypy --strict src migrations`, `uv run pytest`. Setup is in [FastForge setup](docs/FASTFORGE.md#verified-commands).
 
 ## Implementation standards
@@ -58,4 +59,4 @@ Update `docs/HANDOFF.md` whenever you complete a milestone or leave unfinished w
 - Exact verification commands, results, and links or paths to evidence.
 - The next concrete action and any blocker or approval it depends on.
 
-Write code, prompts, and repository documentation in English. Explain important decisions and trade-offs to the project owner in Hebrew, keeping technical terminology in English where useful. At the end of each milestone, include one short exercise the owner can run to understand the implementation.
+Write code, prompts, and repository documentation in English. Reply to the project owner in English, including when they write in Hebrew, and explain important decisions and trade-offs. At the end of each milestone, include one short exercise the owner can run to understand the implementation.

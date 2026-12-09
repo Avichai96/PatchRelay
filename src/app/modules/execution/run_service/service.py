@@ -2,20 +2,27 @@
 
 import logging
 from collections.abc import Sequence
+from datetime import UTC, datetime
 
 from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.client.postgres_client import SessionDep
 from app.modules.execution.domain.events import NewEvent, Transition
-from app.modules.execution.domain.snapshot import RunSnapshot
+from app.modules.execution.domain.snapshot import RunSnapshot, Verdict
 from app.modules.execution.domain.types import EventType, RunStatus
 from app.modules.execution.domain.workflow import InvalidTransitionError, Workflow
 
-from .exceptions import RunLeaseLostError, RunNotFoundError, RunUnavailableError
-from .model import Run, RunEvent
+from .constants import ACTOR
+from .exceptions import (
+    RunConflictError,
+    RunLeaseLostError,
+    RunNotFoundError,
+    RunUnavailableError,
+)
+from .model import Run, RunApproval, RunEvent
 from .repository import RunRepository
-from .schema import ClaimedRun, Lease
+from .schema import ApprovalCreate, ClaimedRun, Lease
 from .types import RunId
 
 logger = logging.getLogger(__name__)
@@ -46,6 +53,25 @@ class RunService:
             return await self.repository.events_after(run_id, seq)
         except (SQLAlchemyError, OSError) as error:
             raise RunUnavailableError from error
+
+    async def decide(self, run_id: RunId, data: ApprovalCreate) -> RunApproval:
+        """Record the owner's decision once; a repeat returns the first record."""
+        try:
+            run = await self.repository.lock(run_id)
+            if run is None:
+                raise RunNotFoundError(run_id)
+            approval = await self.repository.get_approval(run_id, data.request_id)
+            if approval is None:
+                approval = await self._record(run, data)
+                await self.session.commit()
+            elif (approval.decision, approval.head_sha) != (
+                data.decision,
+                data.head_sha,
+            ):
+                raise RunConflictError("that request already has another decision")
+        except (SQLAlchemyError, OSError) as error:
+            raise RunUnavailableError from error
+        return approval
 
     async def claim(self, worker_id: str, ttl_seconds: float) -> ClaimedRun | None:
         """Take ownership of one run, or return None when none is waiting."""
@@ -86,6 +112,19 @@ class RunService:
         if not written:
             raise RunLeaseLostError(lease.run_id)
         return transition.snapshot
+
+    async def _record(self, run: Run, data: ApprovalCreate) -> RunApproval:
+        try:
+            transition = self.workflow.decide(
+                RunSnapshot.model_validate(run.snapshot),
+                Verdict(**data.model_dump(), actor=ACTOR, decided_at=datetime.now(UTC)),
+            )
+        except InvalidTransitionError as error:
+            raise RunConflictError(str(error)) from error
+        recorded = transition.snapshot.approvals[-1]
+        approval = RunApproval(run_id=run.id, **recorded.model_dump())
+        await self.repository.record_decision(run, approval, transition)
+        return approval
 
     def _claim_transition(
         self, run: Run, worker_id: str

@@ -1,11 +1,12 @@
 """RunSnapshot v1: everything needed to resume a run from its last safe boundary."""
 
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .types import RunStatus, Stage
+from .types import CheckStatus, Decision, RunStatus, Severity, Stage
 
 
 class FrozenModel(BaseModel):
@@ -24,6 +25,8 @@ class TaskSpec(FrozenModel):
     description: str = ""
     acceptance_criteria: tuple[str, ...] = ()
     source: Literal["local"] = "local"
+    # The name of a repository profile; runs queued before M2 have none.
+    repository: str | None = None
 
 
 class Budget(FrozenModel):
@@ -31,6 +34,7 @@ class Budget(FrozenModel):
 
     max_stage_attempts: int = Field(default=3, ge=1)
     repairs_remaining: int = Field(default=2, ge=0)
+    tokens_remaining: int = 2_000_000
 
 
 class CompletedStep(FrozenModel):
@@ -50,6 +54,58 @@ class Operation(FrozenModel):
     attempt: int
 
 
+class CheckResult(FrozenModel):
+    """The evidence one check left about one commit."""
+
+    check_id: str
+    status: CheckStatus
+    command: tuple[str, ...]
+    exit_code: int | None
+    duration_seconds: float
+    # The end of the combined output, bounded so the snapshot stays small.
+    output: str
+    attempt: int
+    head_sha: str
+
+
+class Finding(FrozenModel):
+    """One structured remark of the reviewer."""
+
+    severity: Severity
+    file: str
+    line: int | None = None
+    rationale: str
+    action: str = ""
+
+
+class ApprovalRequest(FrozenModel):
+    """What the owner is asked to approve: one exact commit and its evidence."""
+
+    request_id: UUID
+    head_sha: str
+    target: str
+    diff: str
+    evidence_digest: str
+
+
+class Verdict(FrozenModel):
+    """The owner's answer to an approval request, naming the commit they saw."""
+
+    request_id: UUID
+    decision: Decision
+    head_sha: str
+    actor: str
+    comment: str = ""
+    decided_at: datetime
+
+
+class Approval(Verdict):
+    """A verdict that was accepted, with what it covered."""
+
+    target: str
+    evidence_digest: str
+
+
 class RunResult(FrozenModel):
     """The one final result of a completed run."""
 
@@ -60,7 +116,7 @@ class RunResult(FrozenModel):
 class RunSnapshot(FrozenModel):
     """The product-owned state of a run, independent of any provider or engine.
 
-    SHAs, evidence and approvals stay empty until the milestones that produce them.
+    A field added later has a default, so older version 1 snapshots still load.
     """
 
     version: Literal[1] = 1
@@ -75,10 +131,16 @@ class RunSnapshot(FrozenModel):
     pending_stages: tuple[Stage, ...] = ()
     in_flight: Operation | None = None
     budget: Budget = Budget()
+    branch: str | None = None
     base_sha: str | None = None
     head_sha: str | None = None
-    policy_version: str = "m1"
+    policy_version: str = "m2"
     skill_versions: dict[str, str] = Field(default_factory=dict)
     evidence: tuple[str, ...] = ()
-    approvals: tuple[str, ...] = ()
+    checks: tuple[CheckResult, ...] = ()
+    findings: tuple[Finding, ...] = ()
+    # Why the run went back to implementing, for the next implementer.
+    feedback: str = ""
+    approval_request: ApprovalRequest | None = None
+    approvals: tuple[Approval, ...] = ()
     result: RunResult | None = None

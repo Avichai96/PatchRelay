@@ -10,6 +10,7 @@ from .constants import (
     DEFAULT_DATABASE,
     DEFAULT_FUZZY_THRESHOLD,
     DEFAULT_HOST,
+    DEFAULT_IDLE_TRANSACTION_SECONDS,
     DEFAULT_MAX_OVERFLOW,
     DEFAULT_POOL_SIZE,
     DEFAULT_PORT,
@@ -36,6 +37,11 @@ class PostgresConfig(EnvSettings):
     command_timeout: float = Field(
         default=DEFAULT_COMMAND_TIMEOUT_SECONDS,
         validation_alias="POSTGRES_COMMAND_TIMEOUT",
+    )
+    idle_transaction_seconds: float = Field(
+        default=DEFAULT_IDLE_TRANSACTION_SECONDS,
+        gt=0,
+        validation_alias="POSTGRES_IDLE_TRANSACTION_SECONDS",
     )
     fuzzy_threshold: float = Field(
         default=DEFAULT_FUZZY_THRESHOLD,

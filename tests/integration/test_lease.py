@@ -5,14 +5,18 @@ import asyncio
 import pytest
 
 from app.client.fake_provider_client import FakeProviderClient, FakeProviderConfig
-from app.modules.execution.domain.provider import (
-    ProviderError,
-    ProviderRequest,
-    ProviderResponse,
+from app.client.fake_provider_client.client import FakeSession
+from app.client.postgres_client import (
+    PostgresClient,
+    PostgresClientError,
+    PostgresConfig,
 )
+from app.modules.execution.domain.provider import ProviderError, ProviderRequest
 from app.modules.execution.run_service.exceptions import RunLeaseLostError
 from app.modules.execution.run_service.service import RunService
 from app.modules.execution.run_worker.config import RunWorkerConfig
+from app.modules.execution.run_worker.profiles import ProfileStore
+from app.modules.execution.run_worker.stages import StageExecutor
 from app.modules.execution.run_worker.worker import RunWorker
 from app.modules.execution.task_service.schema import TaskCreate
 from app.modules.execution.task_service.service import TaskService
@@ -25,16 +29,18 @@ class FlakyProvider(FakeProviderClient):
         super().__init__(FakeProviderConfig(delay_seconds=0))
         self.failures = failures
 
-    async def complete(self, request: ProviderRequest) -> ProviderResponse:
+    def open(self, request: ProviderRequest) -> FakeSession:
         if self.failures:
             self.failures -= 1
             raise ProviderError("boom")
-        return await super().complete(request)
+        return super().open(request)
 
 
 async def submit(postgres):
     async with postgres.session() as session:
-        accepted = await TaskService(session).submit(TaskCreate(title="t"))
+        accepted = await TaskService(session).submit(
+            TaskCreate(repository="demo", title="t")
+        )
     return accepted.run_id
 
 
@@ -83,13 +89,19 @@ async def test_every_write_of_a_former_owner_is_refused(postgres) -> None:
 
 
 @pytest.mark.parametrize(
-    ("failures", "status", "errors"), [(1, "completed", 1), (3, "failed", 3)]
+    ("failures", "status", "errors"),
+    [(1, "waiting_for_approval", 1), (3, "failed", 3)],
 )
 async def test_provider_failures_are_retried_within_the_budget(
-    postgres, failures: int, status: str, errors: int
+    postgres, repository, failures: int, status: str, errors: int
 ) -> None:
     run_id = await submit(postgres)
-    worker = RunWorker(postgres, FlakyProvider(failures), RunWorkerConfig())
+    executor = StageExecutor(
+        FlakyProvider(failures),
+        ProfileStore(repository.profiles),
+        repository.worktrees,
+    )
+    worker = RunWorker(postgres, executor, RunWorkerConfig())
 
     assert await worker.run_once()
 
@@ -98,3 +110,24 @@ async def test_provider_failures_are_retried_within_the_budget(
     assert run.lease_owner is None
     assert [e.type for e in events].count("stage.errored") == errors
     assert not await worker.run_once()
+
+
+async def test_a_worker_frozen_inside_a_write_does_not_keep_the_run(postgres) -> None:
+    run_id = await submit(postgres)
+    frozen = PostgresClient(
+        PostgresConfig(database=postgres.config.database, idle_transaction_seconds=1)
+    )
+    old = await claim(postgres, "old", ttl=0.5)
+    try:
+        with pytest.raises(PostgresClientError):
+            async with frozen.session() as session:
+                # The row is now locked, and nothing commits, as under SIGSTOP.
+                await RunService(session).repository.renew(old.lease, 0.5)
+                await asyncio.sleep(2)
+                taken = await claim(postgres, "new")
+                await session.commit()
+    finally:
+        await frozen.aclose()
+
+    assert taken is not None
+    assert taken.lease.run_id == run_id

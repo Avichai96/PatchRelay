@@ -20,6 +20,8 @@ class Task(SQLModel, table=True):
     description: str = Field(sa_type=Text)
     acceptance_criteria: list[str] = Field(sa_type=JSONB)
     source: str = Field(sa_type=String(32))
+    # Null for tasks submitted before M2.
+    repository: str | None = Field(default=None, sa_type=String(64))
     created_at: datetime | None = Field(
         default=None,
         sa_type=DateTime(timezone=True),

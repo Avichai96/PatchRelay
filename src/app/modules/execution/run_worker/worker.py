@@ -2,12 +2,15 @@
 
 import asyncio
 import logging
+from functools import partial
 
+from app.client.docker_client import DockerClientError
+from app.client.git_client import GitClientError
 from app.client.postgres_client import PostgresClient, PostgresClientError
-from app.modules.execution.domain.events import Transition
-from app.modules.execution.domain.provider import ModelProvider, ProviderError
+from app.modules.execution.domain.events import NewEvent, Transition
+from app.modules.execution.domain.provider import ProviderError
 from app.modules.execution.domain.snapshot import RunSnapshot
-from app.modules.execution.domain.types import RunStatus
+from app.modules.execution.domain.types import EventType, RunStatus
 from app.modules.execution.domain.workflow import InvalidTransitionError, Workflow
 from app.modules.execution.run_service.exceptions import (
     RunError,
@@ -18,12 +21,14 @@ from app.modules.execution.run_service.service import RunService
 
 from .config import RunWorkerConfig
 from .exceptions import RunWorkerError
+from .graph import RunGraph
+from .stages import StageExecutor, StageHooks
 
 logger = logging.getLogger(__name__)
 
 
 class RunWorker:
-    """Executes one run at a time with whichever ModelProvider it is given.
+    """Executes one run at a time with whichever StageExecutor it is given.
 
     Every write presents the lease, so a worker that lost it changes nothing.
     """
@@ -31,11 +36,11 @@ class RunWorker:
     def __init__(
         self,
         client: PostgresClient,
-        provider: ModelProvider,
+        executor: StageExecutor,
         config: RunWorkerConfig,
     ) -> None:
         self.client = client
-        self.provider = provider
+        self.executor = executor
         self.config = config
         self.workflow = Workflow()
         # Set it to stop after the current stage and hand the run back.
@@ -96,37 +101,68 @@ class RunWorker:
                 )
 
     async def _execute(self, claimed: ClaimedRun) -> None:
-        lease, snapshot = claimed.lease, claimed.snapshot
+        lease = claimed.lease
+        graph = RunGraph(partial(self._advance, lease))
         try:
-            while snapshot.status is RunStatus.RUNNING:
-                if self.stopping.is_set():
-                    release = self.workflow.release(snapshot, worker_id=lease.worker_id)
-                    await self._apply(lease, release)
-                    return
-                snapshot = await self._apply(lease, self.workflow.start_stage(snapshot))
-                if snapshot.status is not RunStatus.RUNNING:
-                    break
-                outcome = await self._run_stage(snapshot)
-                snapshot = await self._apply(lease, outcome)
+            snapshot = await graph.run(claimed.snapshot)
         except RunLeaseLostError:
             logger.warning("Dropped run %s: another owner has it", lease.run_id)
             return
         logger.info("Run %s is %s", lease.run_id, snapshot.status)
 
-    async def _run_stage(self, snapshot: RunSnapshot) -> Transition:
-        request = self.workflow.request_for(snapshot)
+    async def _advance(self, lease: Lease, snapshot: RunSnapshot) -> RunSnapshot:
+        """Take one safe step: release the run, or run one attempt of its stage."""
+        if self.stopping.is_set():
+            release = self.workflow.release(snapshot, worker_id=lease.worker_id)
+            return await self._apply(lease, release)
+        snapshot = await self._apply(lease, self.workflow.start_stage(snapshot))
+        if snapshot.status is not RunStatus.RUNNING:
+            return snapshot
+        return await self._apply(lease, await self._run_stage(lease, snapshot))
+
+    async def _run_stage(self, lease: Lease, snapshot: RunSnapshot) -> Transition:
+        hooks = StageHooks(
+            confirm_lease=partial(self._renew, lease),
+            on_tool=partial(self._record_tool, lease, snapshot),
+        )
         try:
             async with asyncio.timeout(self.config.stage_timeout_seconds):
-                response = await self.provider.complete(request)
+                result = await self.executor.execute(snapshot, hooks)
             return self.workflow.finish_stage(
-                snapshot, response, provider=self.provider.name
+                snapshot, result, provider=self.executor.provider.name
             )
         except TimeoutError:
-            logger.warning("Stage %s timed out", request.operation_id)
+            logger.warning("A stage of run %s timed out", lease.run_id)
             return self.workflow.stage_error(snapshot, "stage timed out")
-        except (ProviderError, InvalidTransitionError) as error:
-            logger.warning("Stage %s failed", request.operation_id, exc_info=True)
+        except (
+            ProviderError,
+            GitClientError,
+            DockerClientError,
+            InvalidTransitionError,
+        ) as error:
+            logger.warning("A stage of run %s failed", lease.run_id, exc_info=True)
             return self.workflow.stage_error(snapshot, str(error))
+
+    async def _record_tool(
+        self,
+        lease: Lease,
+        snapshot: RunSnapshot,
+        tool: str,
+        target: str,
+        succeeded: bool,
+    ) -> None:
+        event = NewEvent(
+            type=EventType.TOOL_CALLED,
+            component="worker",
+            stage=snapshot.stage,
+            attempt=snapshot.attempt,
+            data={"tool": tool, "target": target[:200], "succeeded": succeeded},
+        )
+        await self._apply(lease, Transition(snapshot=snapshot, events=(event,)))
+
+    async def _renew(self, lease: Lease) -> None:
+        async with self.client.session() as session:
+            await RunService(session).renew(lease, self.config.lease_seconds)
 
     async def _apply(self, lease: Lease, transition: Transition) -> RunSnapshot:
         async with self.client.session() as session:

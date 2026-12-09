@@ -2,11 +2,17 @@
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from app.modules.execution.domain.snapshot import RunSnapshot
-from app.modules.execution.domain.types import EventType, RunStatus, Stage
+from app.modules.execution.domain.types import (
+    Decision,
+    EventType,
+    RunStatus,
+    Stage,
+)
 
+from .constants import MAX_COMMENT_LENGTH
 from .types import RunId
 
 
@@ -42,6 +48,37 @@ class RunEventRead(BaseModel):
     attempt: int
     data: dict[str, JsonValue]
     created_at: datetime
+
+
+class ApprovalCreate(BaseModel):
+    """Request body that answers an approval request.
+
+    It names the request and the head the caller saw, so a stale answer is refused.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    request_id: RunId
+    head_sha: str = Field(pattern=r"^[0-9a-f]{40,64}$")
+    decision: Decision
+    comment: str = Field(
+        default="", max_length=MAX_COMMENT_LENGTH, pattern=r"^[^\x00]*$"
+    )
+
+
+class ApprovalRead(BaseModel):
+    """Response body for a recorded decision."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    run_id: RunId
+    request_id: RunId
+    decision: Decision
+    head_sha: str
+    target: str
+    actor: str
+    comment: str
+    decided_at: datetime
 
 
 class Lease(BaseModel):

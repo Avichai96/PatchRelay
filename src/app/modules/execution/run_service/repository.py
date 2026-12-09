@@ -18,7 +18,7 @@ from app.modules.execution.domain.events import (
 from app.modules.execution.domain.types import RunStatus
 
 from .constants import EVENT_BATCH_SIZE
-from .model import Run, RunEvent
+from .model import Run, RunApproval, RunEvent
 from .schema import Lease
 from .types import RunId
 
@@ -40,6 +40,27 @@ class RunRepository:
         run.last_event_seq = len(transition.events)
         self.session.add(run)
         await self.session.flush()
+        await self.append(run.id, transition.events, last_seq=run.last_event_seq)
+
+    async def lock(self, run_id: RunId) -> Run | None:
+        statement = select(Run).where(col(Run.id) == run_id).with_for_update()
+        return (await self.session.exec(statement)).first()
+
+    async def get_approval(
+        self, run_id: RunId, request_id: RunId
+    ) -> RunApproval | None:
+        return await self.session.get(RunApproval, (run_id, request_id))
+
+    async def record_decision(
+        self, run: Run, approval: RunApproval, transition: Transition
+    ) -> None:
+        """Write a decision on a run that this transaction has locked."""
+        snapshot = transition.snapshot
+        run.status = snapshot.status
+        run.stage = snapshot.stage
+        run.snapshot = snapshot.model_dump(mode="json")
+        run.last_event_seq += len(transition.events)
+        self.session.add(approval)
         await self.append(run.id, transition.events, last_seq=run.last_event_seq)
 
     async def lock_claimable(self) -> Run | None:

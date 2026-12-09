@@ -6,10 +6,14 @@ import logging
 import signal
 
 from app.client.fake_provider_client import FakeProviderClient
+from app.client.openai_client import OpenAIClient
 from app.client.postgres_client import postgres
+from app.modules.execution.domain.provider import ModelProvider
 
-from .config import RunWorkerConfig
+from .config import ProviderName, RunWorkerConfig
 from .exceptions import RunWorkerError
+from .profiles import ProfileStore
+from .stages import StageExecutor
 from .worker import RunWorker
 
 logger = logging.getLogger(__name__)
@@ -23,13 +27,27 @@ class WorkerProcess:
 
     def __init__(self) -> None:
         self.config = RunWorkerConfig()
-        self.worker = RunWorker(postgres, FakeProviderClient(), self.config)
+        executor = StageExecutor(
+            self._provider(),
+            ProfileStore(self.config.repositories_file),
+            self.config.worktree_root,
+        )
+        self.worker = RunWorker(postgres, executor, self.config)
+
+    def _provider(self) -> ModelProvider:
+        if self.config.provider is ProviderName.OPENAI:
+            return OpenAIClient()
+        return FakeProviderClient()
 
     async def run(self) -> None:
         loop = asyncio.get_running_loop()
         for signum in (signal.SIGINT, signal.SIGTERM):
             loop.add_signal_handler(signum, self.worker.stopping.set)
-        logger.info("Worker %s is waiting for runs", self.config.worker_id)
+        logger.info(
+            "Worker %s waits for runs, provider %s",
+            self.config.worker_id,
+            self.config.provider,
+        )
         try:
             while not self.worker.stopping.is_set():
                 if not await self._work():

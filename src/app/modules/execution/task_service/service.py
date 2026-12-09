@@ -33,6 +33,7 @@ class TaskService:
             title=data.title,
             description=data.description,
             acceptance_criteria=tuple(data.acceptance_criteria),
+            repository=data.repository,
         )
         run_id = uuid4()
         transition = Workflow().new_run(run_id, spec)

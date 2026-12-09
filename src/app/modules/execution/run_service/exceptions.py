@@ -30,6 +30,13 @@ class RunLeaseLostError(RunError):
         super().__init__(f"Run {run_id} is no longer leased to this worker")
 
 
+class RunConflictError(RunError):
+    """Raised when a decision does not fit the run's current state.
+
+    A route reports it as a 409 with this message.
+    """
+
+
 class RunUnavailableError(RunError):
     """Raised when the database fails or cannot be reached.
 

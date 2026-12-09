@@ -1,10 +1,10 @@
-"""ORM models for the run service: a run and its append-only event log."""
+"""ORM models for the run service: runs, their event log and approvals."""
 
 from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import DateTime, Index, String, func, text
+from sqlalchemy import DateTime, Index, String, Text, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field, SQLModel
 
@@ -43,6 +43,25 @@ class Run(SQLModel, table=True):
         nullable=False,
         sa_column_kwargs={"server_default": func.now()},
     )
+
+
+class RunApproval(SQLModel, table=True):
+    """A row in the approvals table: one decision on one approval request.
+
+    The key makes a repeated request find the decision already taken.
+    """
+
+    __tablename__ = "approvals"
+
+    run_id: UUID = Field(foreign_key="runs.id", primary_key=True)
+    request_id: UUID = Field(primary_key=True)
+    decision: str = Field(sa_type=String(32))
+    head_sha: str = Field(sa_type=String(64))
+    target: str = Field(sa_type=String(255))
+    evidence_digest: str = Field(sa_type=String(64))
+    actor: str = Field(sa_type=String(64))
+    comment: str = Field(sa_type=Text)
+    decided_at: datetime = Field(sa_type=DateTime(timezone=True))
 
 
 class RunEvent(SQLModel, table=True):

@@ -11,14 +11,18 @@ from fastapi import APIRouter, Depends, Header
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 
 from app.client.postgres_client import PostgresClientError, postgres
-from app.core.exceptions import NotFoundError, ServiceUnavailableError
+from app.core.exceptions import (
+    ConflictError,
+    NotFoundError,
+    ServiceUnavailableError,
+)
 
 from .config import RunEventsConfig
 from .constants import MAX_EVENT_SEQ
-from .exceptions import RunNotFoundError, RunUnavailableError
+from .exceptions import RunConflictError, RunNotFoundError, RunUnavailableError
 from .feed import RunEventFeed
-from .model import Run
-from .schema import RunRead
+from .model import Run, RunApproval
+from .schema import ApprovalCreate, ApprovalRead, RunRead
 from .service import RunService
 from .types import RunId
 
@@ -39,6 +43,22 @@ async def get_run(
         return await service.get(run_id)
     except RunNotFoundError as error:
         raise NotFoundError(str(error)) from error
+    except RunUnavailableError as error:
+        raise ServiceUnavailableError(str(error)) from error
+
+
+@router.post("/{run_id}/approvals", response_model=ApprovalRead)
+async def decide_run(
+    run_id: RunId,
+    data: ApprovalCreate,
+    service: ServiceDep,
+) -> RunApproval:
+    try:
+        return await service.decide(run_id, data)
+    except RunNotFoundError as error:
+        raise NotFoundError(str(error)) from error
+    except RunConflictError as error:
+        raise ConflictError(str(error)) from error
     except RunUnavailableError as error:
         raise ServiceUnavailableError(str(error)) from error
 

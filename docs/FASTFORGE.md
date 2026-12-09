@@ -44,10 +44,17 @@ uv run --with mypy mypy --strict src migrations
 docker compose up --detach --wait postgres
 uv run alembic upgrade head
 uv run alembic check                            # models match the migrations
-uv run pytest                                   # needs the postgres service
-docker compose up --build --detach --scale worker=2   # the whole stack
+uv run pytest                                   # needs postgres and Docker
+docker compose up --build --detach              # postgres, migrations, API
+uv run python -m app.modules.execution.run_worker   # the worker, on the host
 docker compose down                             # keeps the database volume
 ```
 
-On the host instead of in compose: `uv run fastapi dev --port 8010` and
-`uv run python -m app.modules.execution.run_worker`.
+The API can also run on the host: `uv run fastapi dev --port 8010`.
+
+## Added in M2 without FastForge
+
+`modules/execution/{agents,tools}/` and `client/{git,docker,openai}_client/` were
+written by hand in the scaffold's client layout. The compose `worker` service was
+removed ([ADR 0002](adr/0002-agents-tools-and-local-execution.md)). The generated
+Postgres client gained `POSTGRES_IDLE_TRANSACTION_SECONDS`.
