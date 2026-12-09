@@ -5,6 +5,7 @@ import contextlib
 import logging
 import signal
 
+from app.client.bedrock_client import BedrockClient
 from app.client.fake_provider_client import FakeProviderClient
 from app.client.openai_client import OpenAIClient
 from app.client.postgres_client import postgres
@@ -33,6 +34,7 @@ class WorkerProcess:
                 {
                     "fake": FakeProviderClient,
                     "openai": OpenAIClient,
+                    "bedrock": BedrockClient,
                 },
                 CatalogLoader().load(self.config.models_file),
                 ModelSelection.parse(self.config.default_model),
