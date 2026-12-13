@@ -9,7 +9,7 @@ import json
 import shutil
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -25,7 +25,11 @@ from app.modules.execution.agents import (
 from app.modules.execution.agents.constants import ASK_LIMIT
 from app.modules.execution.domain.handoff import HandoffPackage
 from app.modules.execution.domain.profile import RepositoryProfile
-from app.modules.execution.domain.provider import ModelProvider, ProviderError
+from app.modules.execution.domain.provider import (
+    ModelProvider,
+    ProviderError,
+    UsageLimitError,
+)
 from app.modules.execution.domain.result import StageResult
 from app.modules.execution.domain.selection import (
     ModelPlan,
@@ -84,6 +88,8 @@ class StageJob:
     hooks: StageHooks
     # Collects what advice cost; None when the run has no advisor.
     advisor: Advisor | None = None
+    # How many models of the failover list already hit their usage limit.
+    failed_over: int = 0
 
 
 class StageExecutor:
@@ -118,18 +124,41 @@ class StageExecutor:
         except ProfileError as error:
             return self._blocked(str(error))
         try:
-            job = StageJob(
-                snapshot,
-                snapshot.in_flight.operation_id,
-                profile,
-                hooks,
-                self._advisor(snapshot, profile),
+            plan = snapshot.models or self._pin_for(snapshot, profile)[0]
+            job = StageJob(snapshot, snapshot.in_flight.operation_id, profile, hooks)
+            skipped: list[str] = []
+            for failed_over in range(len(plan.failover)):
+                # A stage that stopped on a usage limit made no commit, so running
+                # it again on the next model is as safe as a retry.
+                with contextlib.suppress(UsageLimitError):
+                    return await self._attempt(
+                        replace(job, failed_over=failed_over), skipped
+                    )
+            # The last model's own error is raised as it is.
+            return await self._attempt(
+                replace(job, failed_over=len(plan.failover)), skipped
             )
-            result = await self._stage(job, snapshot.stage)
         except ProviderUnavailableError as error:
             # Retrying cannot install or configure a provider.
             return self._blocked(str(error))
-        return self._account(result, job.advisor)
+
+    async def _attempt(self, job: StageJob, skipped: list[str]) -> StageResult:
+        """Run the stage on the model that `job.failed_over` selects."""
+        stage = job.snapshot.stage
+        if stage is None:
+            return self._blocked("no stage has started")
+        job = replace(job, advisor=self._advisor(job.snapshot, job.profile))
+        try:
+            result = await self._stage(job, stage)
+        except UsageLimitError:
+            skipped.append(self._model(job, stage)[1].label())
+            raise
+        result = self._account(result, job.advisor)
+        if not skipped:
+            return result
+        note = f"Usage limit reached on {', '.join(skipped)}; used {result.provider}."
+        summary = f"{result.summary} {note}"[:4000]
+        return result.model_copy(update={"summary": summary})
 
     def _account(self, result: StageResult, advisor: Advisor | None) -> StageResult:
         """Add the advisor's usage, and price every call of the stage."""
@@ -239,6 +268,8 @@ class StageExecutor:
         """Return the adapter and selection of a stage; the pinned plan decides."""
         plan = job.snapshot.models or self._pin(job)[0]
         selection = self._rung(job.snapshot, plan, stage) or plan.stages[stage]
+        if job.failed_over:
+            selection = plan.failover[job.failed_over - 1]
         return self.providers.get(selection.provider), selection
 
     @staticmethod

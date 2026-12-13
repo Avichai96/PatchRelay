@@ -1,6 +1,6 @@
 """Errors raised by the OpenAI adapter."""
 
-from app.modules.execution.domain.provider import ProviderError
+from app.modules.execution.domain.provider import ProviderError, UsageLimitError
 
 
 class OpenAIClientError(ProviderError):
@@ -8,3 +8,7 @@ class OpenAIClientError(ProviderError):
 
     The message holds a status or error code only, never request or response text.
     """
+
+
+class OpenAIUsageLimitError(OpenAIClientError, UsageLimitError):
+    """Raised when the account has no quota or credit left."""

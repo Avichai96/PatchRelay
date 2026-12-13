@@ -55,6 +55,9 @@ class ModelPlan(FrozenModel):
     # The implementer's models for its 1st, 2nd... repair, each stronger than the last;
     # the last one serves any repair after it. Empty keeps the stage's own model.
     repair: tuple[ModelSelection, ...] = ()
+    # Models that take over, in this order, when a stage's model reports that its
+    # quota or credit is used up. Empty means the stage fails instead.
+    failover: tuple[ModelSelection, ...] = ()
     # The model that advises the executors; None means no advice.
     advisor: ModelSelection | None = None
 
@@ -139,12 +142,24 @@ class ModelCatalog:
             advisor, note = self.normalize(advisor)
             if note:
                 notes.append(f"advisor: {note}")
-        ladder = next((p.repair for p in layers if p and p.repair), ())
-        repair: list[ModelSelection] = []
-        for rung in ladder:
-            normalized, note = self.normalize(rung)
-            repair.append(normalized)
-            if note:
-                notes.append(f"repair: {note}")
-        plan = ModelPlan(stages=stages, repair=tuple(repair), advisor=advisor)
+        repair = self._pin_list([p.repair for p in layers if p], "repair", notes)
+        failover = self._pin_list([p.failover for p in layers if p], "failover", notes)
+        plan = ModelPlan(
+            stages=stages, repair=repair, failover=failover, advisor=advisor
+        )
         return plan, tuple(notes)
+
+    def _pin_list(
+        self,
+        candidates: Sequence[tuple[ModelSelection, ...]],
+        label: str,
+        notes: list[str],
+    ) -> tuple[ModelSelection, ...]:
+        """Take the first non-empty list, from the highest layer, normalized."""
+        chosen: list[ModelSelection] = []
+        for selection in next((c for c in candidates if c), ()):
+            normalized, note = self.normalize(selection)
+            chosen.append(normalized)
+            if note:
+                notes.append(f"{label}: {note}")
+        return tuple(chosen)

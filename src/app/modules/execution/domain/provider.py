@@ -82,6 +82,14 @@ class ProviderError(Exception):
     """
 
 
+class UsageLimitError(ProviderError):
+    """Raised when a provider refuses because its quota or credit is used up.
+
+    Another call to the same model cannot succeed, so the stage moves to the next
+    model of the plan's failover list instead of retrying.
+    """
+
+
 class ProviderSession(Protocol):
     """One stage's conversation with a model."""
 

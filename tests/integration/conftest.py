@@ -178,6 +178,12 @@ class Api:
         return events
 
 
+@pytest.fixture(autouse=True)
+def quick_retries(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Retry at once; the wait itself is tested apart."""
+    monkeypatch.setenv("RUN_WORKER_RETRY_BACKOFF_SECONDS", "0")
+
+
 @pytest.fixture(scope="session")
 def migrated() -> Database:
     database = Database()

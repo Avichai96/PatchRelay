@@ -1,6 +1,7 @@
 """Claim a run, keep its lease alive, and advance it one safe step at a time."""
 
 import asyncio
+import contextlib
 import logging
 from functools import partial
 
@@ -111,6 +112,9 @@ class RunWorker:
 
     async def _advance(self, lease: Lease, snapshot: RunSnapshot) -> RunSnapshot:
         """Take one safe step: release the run, or run one attempt of its stage."""
+        if snapshot.attempt and snapshot.in_flight is None:
+            # The last attempt failed. A crash leaves in_flight set and waits no time.
+            await self._backoff(snapshot.attempt)
         if self.stopping.is_set():
             release = self.workflow.release(snapshot, worker_id=lease.worker_id)
             return await self._apply(lease, release)
@@ -118,6 +122,16 @@ class RunWorker:
         if snapshot.status is not RunStatus.RUNNING:
             return snapshot
         return await self._apply(lease, await self._run_stage(lease, snapshot))
+
+    async def _backoff(self, failed_attempts: int) -> None:
+        """Wait before a retry, longer after each failure; a stop ends the wait."""
+        delay = min(
+            self.config.retry_backoff_seconds * 2 ** (failed_attempts - 1),
+            self.config.retry_backoff_max_seconds,
+        )
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(delay):
+                await self.stopping.wait()
 
     async def _run_stage(self, lease: Lease, snapshot: RunSnapshot) -> Transition:
         hooks = StageHooks(

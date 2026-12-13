@@ -9,7 +9,11 @@ from typing import Any
 import httpx
 
 from app.client.openai_client.config import OpenAIConfig
-from app.client.openai_client.exceptions import OpenAIClientError
+from app.client.openai_client.constants import USAGE_LIMIT_CODES
+from app.client.openai_client.exceptions import (
+    OpenAIClientError,
+    OpenAIUsageLimitError,
+)
 from app.modules.execution.domain.provider import (
     ProviderRequest,
     ProviderTurn,
@@ -58,6 +62,10 @@ class OpenAIClient:
             raise OpenAIClientError("the response is not an object")
         if response.is_error or payload.get("error"):
             code = (payload.get("error") or {}).get("code")
+            if code in USAGE_LIMIT_CODES:
+                raise OpenAIUsageLimitError(
+                    f"the API answered {response.status_code}, code {code}"
+                )
             raise OpenAIClientError(
                 f"the API answered {response.status_code}, code {code}"
             )

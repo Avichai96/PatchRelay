@@ -51,6 +51,13 @@ class RunWorkerConfig(EnvSettings):
         default=Path.home() / ".patchrelay" / "worktrees",
         validation_alias="RUN_WORKER_WORKTREE_ROOT",
     )
+    # The wait before a stage is tried again doubles with each failed attempt.
+    retry_backoff_seconds: float = Field(
+        default=2, ge=0, validation_alias="RUN_WORKER_RETRY_BACKOFF_SECONDS"
+    )
+    retry_backoff_max_seconds: float = Field(
+        default=60, ge=0, validation_alias="RUN_WORKER_RETRY_BACKOFF_MAX_SECONDS"
+    )
     stage_timeout_seconds: float = Field(
         default=900, gt=0, validation_alias="RUN_WORKER_STAGE_TIMEOUT_SECONDS"
     )

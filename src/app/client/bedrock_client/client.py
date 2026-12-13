@@ -13,7 +13,11 @@ from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
 from app.client.bedrock_client.config import BedrockConfig
-from app.client.bedrock_client.exceptions import BedrockClientError
+from app.client.bedrock_client.constants import USAGE_LIMIT_CODES
+from app.client.bedrock_client.exceptions import (
+    BedrockClientError,
+    BedrockUsageLimitError,
+)
 from app.modules.execution.domain.provider import (
     ProviderRequest,
     ProviderTurn,
@@ -71,6 +75,8 @@ class BedrockClient:
             return await asyncio.to_thread(self.runtime.converse, body)
         except ClientError as error:
             code = error.response.get("Error", {}).get("Code", "unknown")
+            if code in USAGE_LIMIT_CODES:
+                raise BedrockUsageLimitError(f"Bedrock answered with {code}") from error
             raise BedrockClientError(f"Bedrock answered with {code}") from error
         except BotoCoreError as error:
             raise BedrockClientError(
