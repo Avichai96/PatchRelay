@@ -59,7 +59,8 @@ def worker_for(postgres, repository, provider) -> RunWorker:
 async def submit(postgres, models: ModelPlan | None = None):
     async with postgres.session() as session:
         task = TaskCreate(repository="demo", title="Fix add()", models=models)
-        return (await TaskService(session).submit(task)).run_id
+        accepted, _ = await TaskService(session).submit(task)
+        return accepted.run_id
 
 
 async def load(postgres, run_id):

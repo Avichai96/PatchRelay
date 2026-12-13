@@ -39,7 +39,7 @@ class FlakyProvider(FakeProviderClient):
 
 async def submit(postgres):
     async with postgres.session() as session:
-        accepted = await TaskService(session).submit(
+        accepted, _ = await TaskService(session).submit(
             TaskCreate(repository="demo", title="t")
         )
     return accepted.run_id

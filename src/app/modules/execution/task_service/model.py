@@ -7,7 +7,10 @@ from sqlalchemy import DateTime, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field, SQLModel
 
-from app.modules.execution.task_service.constants import TITLE_MAX_LENGTH
+from app.modules.execution.task_service.constants import (
+    IDEMPOTENCY_KEY_MAX_LENGTH,
+    TITLE_MAX_LENGTH,
+)
 
 
 class Task(SQLModel, table=True):
@@ -22,6 +25,12 @@ class Task(SQLModel, table=True):
     source: str = Field(sa_type=String(32))
     # Null for tasks submitted before M2.
     repository: str | None = Field(default=None, sa_type=String(64))
+    # Set when the client sent an Idempotency-Key: one task per key, and the digest
+    # of the request that made it, so a different request under the key is caught.
+    idempotency_key: str | None = Field(
+        default=None, sa_type=String(IDEMPOTENCY_KEY_MAX_LENGTH), unique=True
+    )
+    request_digest: str | None = Field(default=None, sa_type=String(64))
     created_at: datetime | None = Field(
         default=None,
         sa_type=DateTime(timezone=True),

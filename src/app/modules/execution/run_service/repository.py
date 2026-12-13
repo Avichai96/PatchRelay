@@ -5,6 +5,7 @@ Lease times are compared on the database's clock, so workers need not agree on o
 
 from collections.abc import Sequence
 from datetime import timedelta
+from uuid import UUID
 
 from sqlalchemy import ColumnElement, and_, func, or_, update
 from sqlmodel import col, select
@@ -31,6 +32,11 @@ class RunRepository:
 
     async def get(self, run_id: RunId) -> Run | None:
         return await self.session.get(Run, run_id)
+
+    async def for_task(self, task_id: UUID) -> Run | None:
+        """Return the run a task was queued with; a task has exactly one so far."""
+        statement = select(Run).where(col(Run.task_id) == task_id)
+        return (await self.session.exec(statement)).first()
 
     async def add(self, run: Run, transition: Transition) -> None:
         """Insert a new run with its first events."""

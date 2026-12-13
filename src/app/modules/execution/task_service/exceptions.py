@@ -8,6 +8,13 @@ class TaskError(Exception):
     """
 
 
+class TaskKeyReusedError(TaskError):
+    """Raised when an Idempotency-Key comes back with a different request."""
+
+    def __init__(self) -> None:
+        super().__init__("This Idempotency-Key was used for a different request")
+
+
 class TaskUnavailableError(TaskError):
     """Raised when the database fails or cannot be reached.
 
