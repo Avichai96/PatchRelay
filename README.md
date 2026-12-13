@@ -88,6 +88,12 @@ by a killed one when it starts.
 models. It makes no call to any provider and shows no value, only names. It describes
 the API's own environment, so a worker started elsewhere may differ.
 
+For Anthropic's own API, use `anthropic:claude-opus-5-5@high` and set `ANTHROPIC_API_KEY`
+(in the ignored `environment/local/local.secret.env`). The adapter uses the official SDK,
+sends no forced tool choice (the newest models refuse it), replays thinking blocks
+unchanged, and maps `effort` to `output_config.effort`. It has never called the real API:
+it is tested against a mock transport only.
+
 For Bedrock, use `bedrock:<model id or inference profile>@effort`. Credentials come
 from boto3's usual lookup (a profile, environment or SSO), never from this repository;
 `BEDROCK_REGION` (default `us-east-1`) and `BEDROCK_PROFILE` pick where and as whom.

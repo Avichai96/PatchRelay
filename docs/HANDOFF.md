@@ -20,12 +20,21 @@ Updated December 13, 2026.
   and reached the same one-line diff; a second import of the package is refused). The
   three runs wait for the owner's approval; nothing was approved on their behalf. Not run
   for real: failover and Bedrock (`Operation not allowed`).
+- The Anthropic adapter (`client/anthropic_client/`, the official `anthropic` SDK) is
+  written from the `claude-api` skill and tested with a mock transport only. Unverified
+  against the real API: that the SDK's `Authorization: Bearer` header is accepted for an
+  `sk-ant` key, `output_config.effort` on `claude-opus-5-5`, `tool_choice: auto` giving a
+  tool call every turn, and the credit-balance error text that maps to a usage limit. It
+  does not enable the server-side refusal fallbacks (`ModelPlan.failover` is the
+  application's own route for a usage limit only; a refusal is a stage error). The catalog
+  prices for `anthropic` models come from the skill's cached price table (2026-11-03).
 - Finding, fixed: the implementing stage got `rate_limit_exceeded` (429) twice and
   succeeded on its third and last attempt, because a rate limit spent a stage attempt.
   The OpenAI adapter now waits as `Retry-After` asks (else 1, 2, 4... seconds) and tries
   again up to `OPENAI_MAX_ATTEMPTS` (6) times, for 429, 502, 503 and 504. A wait over
   `OPENAI_MAX_WAIT_SECONDS` (60) is left to the stage's own backoff. Verified with a mock
-  transport only; the next real run will show it.
+  transport only; the next real run will show it. Up to 6 waits of 60 s can approach the
+  900 s stage timeout on a very slow stage; not changed.
 - Branch: `main`. The results below are for the tree of `e7e306d`; this file's own update
   is the commit after it. The working tree was clean when they were taken.
 - Verification, from the repository root with

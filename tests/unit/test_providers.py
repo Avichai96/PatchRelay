@@ -89,7 +89,7 @@ def test_the_route_lists_what_the_worker_can_build() -> None:
     app.include_router(provider_router.router)
     found = {p["name"]: p for p in TestClient(app).get("/providers").json()}
     assert set(PROVIDER_FACTORIES) <= set(found)
-    assert found["anthropic"]["state"] == "no_adapter"
+    assert found["gemini"]["state"] == "no_adapter"
 
 
 @pytest.mark.parametrize("name", ["bedrock", "openai"])

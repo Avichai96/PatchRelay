@@ -4,6 +4,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import MappingProxyType
 
+from app.client.anthropic_client import AnthropicClient
 from app.client.bedrock_client import BedrockClient
 from app.client.fake_provider_client import FakeProviderClient
 from app.client.openai_client import OpenAIClient
@@ -24,5 +25,6 @@ PROVIDER_FACTORIES: Mapping[str, Callable[[], ModelProvider]] = MappingProxyType
         "fake": FakeProviderClient,
         "openai": OpenAIClient,
         "bedrock": BedrockClient,
+        "anthropic": AnthropicClient,
     }
 )
