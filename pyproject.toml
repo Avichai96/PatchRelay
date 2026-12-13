@@ -28,6 +28,8 @@ build-backend = "hatchling.build"
 [project.scripts]
 local-build = "scripts.local:build"
 local-run = "scripts.local:run"
+local-migrate = "scripts.local:migrate"
+local-worker = "scripts.local:worker"
 format = "scripts.format:main"
 
 # Hatchling packages the app and the scripts behind the commands above.

@@ -26,7 +26,7 @@ timeout_seconds = 300
 ```bash
 export UV_ENV_FILE="environment/local/local.config.env environment/local/local.secret.env"
 uv run local-run --build --detach
-uv run python -m app.modules.execution.run_worker
+uv run local-worker   # migrates, then runs the worker; or: uv run python -m app.modules.execution.run_worker
 
 curl -s http://127.0.0.1:8000/tasks -H 'content-type: application/json' \
   -d '{"repository":"myproject","title":"Fix the date parser"}'
@@ -121,10 +121,13 @@ local files once per shell:
 
 ```bash
 export UV_ENV_FILE="environment/local/local.config.env environment/local/local.secret.env"
-docker compose up --detach postgres   # and any other service the app uses
-uv run alembic upgrade head
+uv run local-migrate   # starts postgres if it is down, then alembic upgrade head
 uv run fastapi dev
 ```
+
+`uv run local-migrate` passes its arguments to alembic (`uv run local-migrate downgrade -1`).
+`uv run local-worker` migrates the same way and then runs the worker on the host. Under
+`uv run local-run` the compose `migrate` service runs first, and the API waits for it.
 
 ## Workers
 

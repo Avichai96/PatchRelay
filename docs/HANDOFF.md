@@ -47,6 +47,14 @@ Updated December 13, 2026.
   OpenAI and Anthropic. It also showed that an unknown model on an installed provider
   (`claude-x`) fails the stage on the API's 404 and ends the run as `failed`, which a
   handoff cannot import (409); only an uninstalled provider blocks.
+- Migrations in the run scripts: `uv run local-migrate` (starts PostgreSQL with
+  `--wait`, then `alembic upgrade head`; its arguments go to alembic) and
+  `uv run local-worker` (the same, then the host worker). Compose already ran the
+  `migrate` service before the API. Verified on an empty database (three revisions
+  applied, five tables), on the current one (no change) and with `current`; the worker
+  started after the migration. `uv run local-run` now builds first, because a stale image lacked the newest revision
+  and its `migrate` service failed. Not built: a check in the worker or API that refuses to
+  start on an out-of-date schema.
 - Finding, fixed: the implementing stage got `rate_limit_exceeded` (429) twice and
   succeeded on its third and last attempt, because a rate limit spent a stage attempt.
   The OpenAI adapter now waits as `Retry-After` asks (else 1, 2, 4... seconds) and tries
