@@ -30,6 +30,101 @@ OUTPUT = [
 ]
 
 
+async def no_sleep(seconds: float) -> None:
+    return None
+
+
+class Waits:
+    """Records the waits the client asks for, without spending them."""
+
+    def __init__(self) -> None:
+        self.seconds: list[float] = []
+
+    async def __call__(self, seconds: float) -> None:
+        self.seconds.append(seconds)
+
+
+def flaky(*answers: httpx.Response):
+    """Build a transport that gives each answer once, then repeats the last."""
+    left = list(answers)
+    calls = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return left.pop(0) if len(left) > 1 else left[0]
+
+    return httpx.MockTransport(answer), calls
+
+
+OK = httpx.Response(200, json={"output": OUTPUT, "usage": {}})
+LIMITED = {"error": {"code": "rate_limit_exceeded"}}
+
+
+async def test_a_rate_limit_is_waited_out_as_the_api_asks() -> None:
+    transport, calls = flaky(
+        httpx.Response(429, json=LIMITED, headers={"retry-after": "7"}),
+        httpx.Response(429, json=LIMITED),
+        OK,
+    )
+    waits = Waits()
+
+    turn = (
+        await OpenAIClient(CONFIG, transport=transport, sleep=waits)
+        .open(REQUEST)
+        .send(())
+    )
+
+    assert turn.tool_calls[0].name == "finish"
+    # The API's own wait first, then a doubling one from a second.
+    assert waits.seconds == [7.0, 2.0]
+    assert len(calls) == 3
+
+
+async def test_a_brief_outage_is_retried() -> None:
+    transport, _ = flaky(httpx.Response(503, text="down"), OK)
+    waits = Waits()
+    await OpenAIClient(CONFIG, transport=transport, sleep=waits).open(REQUEST).send(())
+    assert waits.seconds == [1.0]
+
+
+async def test_it_gives_up_after_the_configured_attempts() -> None:
+    transport, calls = flaky(httpx.Response(429, json=LIMITED))
+    config = OpenAIConfig(api_key="test-key", max_attempts=3)
+    with pytest.raises(OpenAIClientError):
+        await (
+            OpenAIClient(config, transport=transport, sleep=Waits())
+            .open(REQUEST)
+            .send(())
+        )
+    assert len(calls) == 3
+
+
+async def test_a_wait_longer_than_the_cap_is_left_to_the_stage() -> None:
+    transport, calls = flaky(
+        httpx.Response(429, json=LIMITED, headers={"retry-after": "600"})
+    )
+    waits = Waits()
+    with pytest.raises(OpenAIClientError):
+        await (
+            OpenAIClient(CONFIG, transport=transport, sleep=waits)
+            .open(REQUEST)
+            .send(())
+        )
+    assert waits.seconds == []
+    assert len(calls) == 1
+
+
+async def test_a_refused_request_is_not_retried() -> None:
+    transport, calls = flaky(httpx.Response(400, json={"error": {"code": "bad"}}))
+    with pytest.raises(OpenAIClientError):
+        await (
+            OpenAIClient(CONFIG, transport=transport, sleep=Waits())
+            .open(REQUEST)
+            .send(())
+        )
+    assert len(calls) == 1
+
+
 async def test_each_request_resends_the_whole_stage_statelessly() -> None:
     bodies = []
 
@@ -83,7 +178,8 @@ async def test_failures_become_provider_errors_without_content(
     response: httpx.Response,
 ) -> None:
     transport = httpx.MockTransport(lambda _: response)
+    client = OpenAIClient(CONFIG, transport=transport, sleep=no_sleep)
     with pytest.raises(OpenAIClientError) as failure:
-        await OpenAIClient(CONFIG, transport=transport).open(REQUEST).send(())
+        await client.open(REQUEST).send(())
     assert "secret" not in str(failure.value)
     assert "test-key" not in str(failure.value)

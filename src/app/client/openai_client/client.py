@@ -4,12 +4,14 @@ With store=false nothing is kept by the API, so the session resends each output 
 encrypted reasoning included, followed by the results of its tool calls.
 """
 
+import asyncio
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import httpx
 
 from app.client.openai_client.config import OpenAIConfig
-from app.client.openai_client.constants import USAGE_LIMIT_CODES
+from app.client.openai_client.constants import RETRYABLE_STATUSES, USAGE_LIMIT_CODES
 from app.client.openai_client.exceptions import (
     OpenAIClientError,
     OpenAIUsageLimitError,
@@ -33,14 +35,51 @@ class OpenAIClient:
         config: OpenAIConfig | None = None,
         *,
         transport: httpx.AsyncBaseTransport | None = None,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self.config = config or OpenAIConfig()
         self.transport = transport
+        self.sleep = sleep
 
     def open(self, request: ProviderRequest) -> "OpenAISession":
         return OpenAISession(self, request)
 
     async def create_response(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Post one request, waiting out rate limits and brief outages.
+
+        A wait that the provider asks for, or that doubles from a second, is spent
+        here and not by the stage, so a busy minute does not use up its attempts.
+        """
+        for attempt in range(1, self.config.max_attempts + 1):
+            try:
+                response, payload = await self._post(body)
+            except OSError as error:
+                raise OpenAIClientError("the request could not be sent") from error
+            if not (response.is_error or payload.get("error")):
+                return payload
+            code = (payload.get("error") or {}).get("code")
+            message = f"the API answered {response.status_code}, code {code}"
+            if code in USAGE_LIMIT_CODES:
+                raise OpenAIUsageLimitError(message)
+            wait = self._wait(response, attempt)
+            if (
+                response.status_code not in RETRYABLE_STATUSES
+                or attempt == self.config.max_attempts
+                or wait > self.config.max_wait_seconds
+            ):
+                raise OpenAIClientError(message)
+            await self._pause(wait)
+        raise OpenAIClientError("the request was never sent")
+
+    async def _pause(self, seconds: float) -> None:
+        try:
+            await self.sleep(seconds)
+        except OSError as error:
+            raise OpenAIClientError("the client could not wait to retry") from error
+
+    async def _post(
+        self, body: dict[str, Any]
+    ) -> tuple[httpx.Response, dict[str, Any]]:
         key = self.config.api_key.get_secret_value()
         try:
             async with httpx.AsyncClient(
@@ -53,23 +92,28 @@ class OpenAIClient:
                     json=body,
                     headers={"Authorization": f"Bearer {key}"},
                 )
-            payload = response.json()
-        except (httpx.HTTPError, ValueError) as error:
+        except httpx.HTTPError as error:
             raise OpenAIClientError(
                 f"the request failed: {type(error).__name__}"
             ) from error
+        try:
+            payload = response.json()
+        except ValueError as error:
+            if response.is_error:
+                # A gateway's error page: the status says all there is to say.
+                return response, {}
+            raise OpenAIClientError("the response is not JSON") from error
         if not isinstance(payload, dict):
             raise OpenAIClientError("the response is not an object")
-        if response.is_error or payload.get("error"):
-            code = (payload.get("error") or {}).get("code")
-            if code in USAGE_LIMIT_CODES:
-                raise OpenAIUsageLimitError(
-                    f"the API answered {response.status_code}, code {code}"
-                )
-            raise OpenAIClientError(
-                f"the API answered {response.status_code}, code {code}"
-            )
-        return payload
+        return response, payload
+
+    @staticmethod
+    def _wait(response: httpx.Response, attempt: int) -> float:
+        """Return the provider's Retry-After, or a doubling wait from one second."""
+        hint = response.headers.get("retry-after", "")
+        if hint.replace(".", "", 1).isdigit():
+            return float(hint)
+        return float(2 ** (attempt - 1))
 
 
 class OpenAISession:

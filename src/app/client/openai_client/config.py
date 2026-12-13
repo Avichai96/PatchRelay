@@ -23,6 +23,12 @@ class OpenAIConfig(EnvSettings):
     timeout_seconds: float = Field(
         default=180, gt=0, validation_alias="OPENAI_TIMEOUT_SECONDS"
     )
+    # Tries per request when the API answers with a rate limit or is briefly down.
+    max_attempts: int = Field(default=6, ge=1, validation_alias="OPENAI_MAX_ATTEMPTS")
+    # A wait longer than this is not spent here; the stage retries after its backoff.
+    max_wait_seconds: float = Field(
+        default=60, ge=0, validation_alias="OPENAI_MAX_WAIT_SECONDS"
+    )
     max_output_tokens: int = Field(
         default=16_000, ge=16, validation_alias="OPENAI_MAX_OUTPUT_TOKENS"
     )

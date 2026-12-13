@@ -14,9 +14,12 @@ Updated December 13, 2026.
   prices are set. The first attempt failed on `credit_balance_exhausted`, which is how the
   usage-limit code was found. Not yet run for real: the advisor, handoff between two real
   providers, failover, and Bedrock (`Operation not allowed`).
-- Finding: the implementing stage got `rate_limit_exceeded` (429) twice and succeeded on
-  its third and last attempt. A rate limit spends a stage attempt, and the backoff
-  (2 s, then 4 s) ignores the provider's retry hint. A busier run could fail on it.
+- Finding, fixed: the implementing stage got `rate_limit_exceeded` (429) twice and
+  succeeded on its third and last attempt, because a rate limit spent a stage attempt.
+  The OpenAI adapter now waits as `Retry-After` asks (else 1, 2, 4... seconds) and tries
+  again up to `OPENAI_MAX_ATTEMPTS` (6) times, for 429, 502, 503 and 504. A wait over
+  `OPENAI_MAX_WAIT_SECONDS` (60) is left to the stage's own backoff. Verified with a mock
+  transport only; the next real run will show it.
 - Branch: `main`. The results below are for the tree of `e7e306d`; this file's own update
   is the commit after it. The working tree was clean when they were taken.
 - Verification, from the repository root with
