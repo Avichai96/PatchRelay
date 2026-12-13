@@ -55,6 +55,18 @@ Updated December 13, 2026.
   started after the migration. `uv run local-run` now builds first, because a stale image lacked the newest revision
   and its `migrate` service failed. Not built: a check in the worker or API that refuses to
   start on an out-of-date schema.
+- M4, step 1 and 2 done (`a4095d4`, local, not pushed): `github = "owner/name"` on a
+  repository profile, and `POST /tasks/from-issue {url}`. The URL must be an issue of a
+  registered repository (case-insensitive, one profile only), open, and not a pull
+  request; the title and body become the task's data with a link back, and the
+  snapshot's `task.issue` and the tasks columns record the source. `client/github_client/`
+  reads issues through a `TokenProvider` (`StaticTokenProvider` reads `GITHUB_TOKEN`; a
+  GitHub App provider can replace it). Verified against a fake GitHub only, with the full
+  suite at 205 passed; no real GitHub call was made. Not built: publication (push and
+  draft PR), the webhook with HMAC, delivery de-duplication, one active run per issue,
+  and the ADR. These change the delivering stage and the run's workflow, so they wait
+  for the owner's decisions on the token model, the test repository and the webhook
+  receiver.
 - Finding, fixed: the implementing stage got `rate_limit_exceeded` (429) twice and
   succeeded on its third and last attempt, because a rate limit spent a stage attempt.
   The OpenAI adapter now waits as `Retry-After` asks (else 1, 2, 4... seconds) and tries
