@@ -68,6 +68,11 @@ ledger of what was done, the remaining work). `POST /runs/<id>/handoff` with
 `{"package": ..., "models": {...}}` reopens the run for those models at the stage that
 stopped it; a package that was changed, or made before the run moved, gets a 422 or a 409.
 
+`GET /providers` lists each provider with its state (`ready`, `unconfigured` or
+`no_adapter`), the names of the credential variables and files found, and its catalog
+models. It makes no call to any provider and shows no value, only names. It describes
+the API's own environment, so a worker started elsewhere may differ.
+
 For Bedrock, use `bedrock:<model id or inference profile>@effort`. Credentials come
 from boto3's usual lookup (a profile, environment or SSO), never from this repository;
 `BEDROCK_REGION` (default `us-east-1`) and `BEDROCK_PROFILE` pick where and as whom.

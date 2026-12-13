@@ -49,8 +49,11 @@ expensive one is paid for a few short consultations.
 Bedrock, Anthropic, OpenAI and Gemini, each an adapter of `ModelProvider`; the order
 follows the credentials available. A `usage_limit` error subtype triggers failover to
 another selection instead of a retry. Local discovery (`GET /providers`) lists API keys
-in the environment, AWS credentials and a local server, probing passively: it starts no
-session and never reads or stores credentials in the repository.
+in the environment and AWS credential files, probing passively: it starts no session,
+calls no provider and returns only the names of what it found, never a value. Built:
+`provider_service/`; not built: the probe of a local server. It reports the API
+process's environment, which can differ from a worker's, and `ready` means an adapter
+and a credential source exist, not that calls succeed.
 
 ## Handoff
 

@@ -5,13 +5,11 @@ import contextlib
 import logging
 import signal
 
-from app.client.bedrock_client import BedrockClient
-from app.client.fake_provider_client import FakeProviderClient
-from app.client.openai_client import OpenAIClient
 from app.client.postgres_client import postgres
 from app.modules.execution.domain.selection import ModelSelection
 from app.modules.execution.run_worker.catalog import CatalogLoader
 from app.modules.execution.run_worker.config import RunWorkerConfig
+from app.modules.execution.run_worker.constants import PROVIDER_FACTORIES
 from app.modules.execution.run_worker.exceptions import RunWorkerError
 from app.modules.execution.run_worker.profiles import ProfileStore
 from app.modules.execution.run_worker.registry import ProviderRegistry
@@ -31,11 +29,7 @@ class WorkerProcess:
         self.config = RunWorkerConfig()
         executor = StageExecutor(
             ProviderRegistry(
-                {
-                    "fake": FakeProviderClient,
-                    "openai": OpenAIClient,
-                    "bedrock": BedrockClient,
-                },
+                PROVIDER_FACTORIES,
                 CatalogLoader().load(self.config.models_file),
                 ModelSelection.parse(self.config.default_model),
                 ModelSelection.parse(self.config.default_advisor)
