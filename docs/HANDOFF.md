@@ -1,16 +1,28 @@
 # Handoff
 
-Updated December 8, 2026.
+Updated December 13, 2026.
 
 ## State
 
-- Task and milestone: **M2 (local code fix) is implemented and verified with the fake
-  provider. It is not yet verified with a real model**: no API key was available.
-- Branch: `main`. M1 is `8617b0e`; M2 is the commit titled
-  `feat(execution): add local code fix flow` (the one after it). The results below are
-  for exactly that tree.
+- Task and milestone: **M3 (model selection, advisor, handoff) is built and verified with
+  scripted and fake providers only. No real model has run**: the OpenAI key was never
+  supplied and the Bedrock account refuses every call (`Operation not allowed`).
+- Branch: `main`. The results below are for the tree of `e7e306d`; this file's own update
+  is the commit after it. The working tree was clean when they were taken.
+- Verification, from the repository root with
+  `UV_ENV_FILE="environment/local/local.config.env environment/local/local.secret.env"`
+  and Postgres up (`docker compose up --detach --wait postgres`):
+  `uv run format` passed, `uv run --with mypy mypy --strict src migrations` passed
+  (115 files), `uv run pytest` gave 145 passed in 143 s. Three tests failed once each
+  under machine load in an earlier run and passed alone; the cause is not found.
 
 ## Completed
+
+- M3 so far (see ADR 0003 and the "Next action" list): model selection with effort, the
+  Bedrock adapter (unverified), the advisor, handoff between providers, `GET /providers`,
+  the model call log with `GET /runs/{id}/usage`, the repair ladder, idempotent
+  `POST /tasks`, usage-limit failover, retry backoff and a worktree sweep.
+- Earlier:
 
 - M1: task API, persisted runs, leases, SSE replay.
 - `BaseAgent` with planner, implementer and reviewer; tools `read_file`, `search_code`,
