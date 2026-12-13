@@ -10,6 +10,5 @@ wheels/
 .venv
 .env
 
-# Each environment's secrets stay out of git, but the local ones are throwaway values compose.yaml shares.
+# Each environment's secrets stay out of git, the local ones too: they may hold API keys.
 environment/*/*.secret.env
-!environment/local/local.secret.env
