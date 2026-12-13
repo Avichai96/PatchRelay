@@ -10,5 +10,5 @@ wheels/
 .venv
 .env
 
-# Each environment's secrets stay out of git, the local ones too: they may hold API keys.
-environment/*/*.secret.env
+# The environment files hold hosts, ports and secrets, so none of them goes to git.
+environment/
