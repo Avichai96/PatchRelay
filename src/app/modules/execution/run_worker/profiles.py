@@ -40,3 +40,32 @@ class ProfileStore:
             raise ProfileError(
                 f"the repository profile cannot be loaded: {type(error).__name__}"
             ) from error
+
+    def name_for_github(self, slug: str) -> str:
+        """Return the name of the profile registered for a GitHub repository.
+
+        GitHub treats owner and name without regard to case, so this does too. A
+        repository nobody registered is an error, never a default.
+        """
+        wanted = slug.lower()
+        found = [
+            name
+            for name, profile in self._named()
+            if profile.github is not None and profile.github.lower() == wanted
+        ]
+        if len(found) != 1:
+            raise ProfileError(f"GitHub repository {slug!r} is not registered once")
+        return found[0]
+
+    def _named(self) -> list[tuple[str, RepositoryProfile]]:
+        try:
+            with self.path.open("rb") as file:
+                repositories = tomllib.load(file).get("repositories", {})
+            return [
+                (name, RepositoryProfile.model_validate(r))
+                for name, r in repositories.items()
+            ]
+        except (OSError, tomllib.TOMLDecodeError, ValidationError) as error:
+            raise ProfileError(
+                f"the repository profiles cannot be loaded: {type(error).__name__}"
+            ) from error

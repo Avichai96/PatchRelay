@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.client.postgres_client import SessionDep
 from app.modules.execution.domain.snapshot import TaskSpec
+from app.modules.execution.domain.source import IssueRef
 from app.modules.execution.domain.types import RunStatus
 from app.modules.execution.domain.workflow import Workflow
 from app.modules.execution.run_service.model import Run
@@ -16,9 +17,14 @@ from app.modules.execution.task_service.exceptions import (
     TaskKeyReusedError,
     TaskUnavailableError,
 )
+from app.modules.execution.task_service.importer import IssueImporter
 from app.modules.execution.task_service.model import Task
 from app.modules.execution.task_service.repository import TaskRepository
-from app.modules.execution.task_service.schema import TaskAccepted, TaskCreate
+from app.modules.execution.task_service.schema import (
+    IssueImport,
+    TaskAccepted,
+    TaskCreate,
+)
 
 
 class TaskService:
@@ -55,6 +61,17 @@ class TaskService:
         except (SQLAlchemyError, OSError) as error:
             raise TaskUnavailableError from error
 
+    async def import_issue(
+        self, data: IssueImport, importer: IssueImporter
+    ) -> TaskAccepted:
+        """Queue a task for a GitHub issue of a registered repository."""
+        task, issue = await importer.fetch(data.url)
+        task = task.model_copy(update={"models": data.models})
+        try:
+            return await self._create(task, None, "", issue)
+        except (SQLAlchemyError, OSError) as error:
+            raise TaskUnavailableError from error
+
     async def _lost_race(
         self, key: str, digest: str, error: IntegrityError
     ) -> TaskAccepted:
@@ -80,20 +97,28 @@ class TaskService:
         )
 
     async def _create(
-        self, data: TaskCreate, key: str | None, digest: str
+        self,
+        data: TaskCreate,
+        key: str | None,
+        digest: str,
+        issue: IssueRef | None = None,
     ) -> TaskAccepted:
         spec = TaskSpec(
             title=data.title,
             description=data.description,
             acceptance_criteria=tuple(data.acceptance_criteria),
             repository=data.repository,
+            source="local" if issue is None else "github",
+            issue=issue,
         )
         run_id = uuid4()
         transition = Workflow().new_run(run_id, spec, data.models)
         snapshot = transition.snapshot
         task = await self.repository.add(
             Task(
-                **spec.model_dump(mode="json"),
+                **spec.model_dump(mode="json", exclude={"issue"}),
+                issue_repository=issue.repository if issue else None,
+                issue_number=issue.number if issue else None,
                 idempotency_key=key,
                 request_digest=digest if key else None,
             )

@@ -46,6 +46,7 @@ class DemoRepository:
         self.profiles.write_text(
             "[repositories.demo]\n"
             f"path = {json.dumps(str(self.path))}\n"
+            'github = "owner/demo"\n'
             'protected_paths = ["test_*.py"]\n'
             "[[repositories.demo.checks]]\n"
             'id = "tests"\n'

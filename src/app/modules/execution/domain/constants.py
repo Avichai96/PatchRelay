@@ -26,3 +26,12 @@ SUPPORTED_POLICY_VERSIONS = frozenset({"m2"})
 MAX_DIFF_CHARS = 200_000
 
 TRUNCATED = "\n[diff truncated: inspect the branch before approving]\n"
+
+# owner/name as GitHub allows them: letters, digits, dot, underscore and hyphen.
+GITHUB_REPOSITORY_PATTERN = r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$"
+
+# The only shape of issue URL that is imported; no query, fragment or other host.
+ISSUE_URL_PATTERN = (
+    r"https://github\.com/(?P<owner>[A-Za-z0-9_.-]{1,100})/(?P<name>[A-Za-z0-9_.-]{1,100})"
+    r"/issues/(?P<number>[1-9][0-9]{0,9})"
+)

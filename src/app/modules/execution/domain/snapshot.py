@@ -8,6 +8,7 @@ from pydantic import Field
 
 from app.modules.execution.domain.base import FrozenModel
 from app.modules.execution.domain.selection import ModelPlan
+from app.modules.execution.domain.source import IssueRef
 from app.modules.execution.domain.types import (
     CheckStatus,
     Decision,
@@ -24,7 +25,9 @@ class TaskSpec(FrozenModel):
     title: str
     description: str = ""
     acceptance_criteria: tuple[str, ...] = ()
-    source: Literal["local"] = "local"
+    source: Literal["local", "github"] = "local"
+    # The issue a github task was imported from; its text is in the fields above.
+    issue: IssueRef | None = None
     # The name of a repository profile; runs queued before M2 have none.
     repository: str | None = None
 

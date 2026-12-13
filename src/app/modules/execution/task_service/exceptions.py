@@ -23,3 +23,15 @@ class TaskUnavailableError(TaskError):
 
     def __init__(self) -> None:
         super().__init__("Tasks are unavailable; try again later")
+
+
+class IssueRejectedError(TaskError):
+    """Raised when an issue cannot become a task.
+
+    A bad URL, a repository nobody registered, a pull request, a closed issue or one
+    GitHub does not show us.
+    """
+
+
+class IssueUnavailableError(TaskError):
+    """Raised when GitHub cannot be reached or refuses the integration's token."""

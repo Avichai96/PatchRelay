@@ -5,6 +5,7 @@ from pathlib import Path
 from pydantic import Field
 
 from app.modules.execution.domain.base import FrozenModel
+from app.modules.execution.domain.constants import GITHUB_REPOSITORY_PATTERN
 from app.modules.execution.domain.selection import ModelPlan
 
 
@@ -23,6 +24,9 @@ class RepositoryProfile(FrozenModel):
 
     path: Path
     base_branch: str = "main"
+    # The GitHub repository, owner/name, that issues and webhooks may name. A request
+    # reaches this profile only through it, so issue text cannot choose another.
+    github: str | None = Field(default=None, pattern=GITHUB_REPOSITORY_PATTERN)
     checks: tuple[CheckSpec, ...] = ()
     # Globs, matched from the repository root, that no run may write.
     protected_paths: tuple[str, ...] = ()

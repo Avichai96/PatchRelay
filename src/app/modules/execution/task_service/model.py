@@ -25,6 +25,9 @@ class Task(SQLModel, table=True):
     source: str = Field(sa_type=String(32))
     # Null for tasks submitted before M2.
     repository: str | None = Field(default=None, sa_type=String(64))
+    # The issue a task was imported from, both set or both null.
+    issue_repository: str | None = Field(default=None, sa_type=String(201))
+    issue_number: int | None = Field(default=None)
     # Set when the client sent an Idempotency-Key: one task per key, and the digest
     # of the request that made it, so a different request under the key is caught.
     idempotency_key: str | None = Field(

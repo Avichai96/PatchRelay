@@ -43,6 +43,16 @@ class TaskCreate(BaseModel):
     models: ModelPlan | None = None
 
 
+class IssueImport(BaseModel):
+    """Request body that imports a GitHub issue as a task."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # https://github.com/owner/name/issues/N, and nothing else.
+    url: str = Field(min_length=1, max_length=300)
+    models: ModelPlan | None = None
+
+
 class TaskAccepted(BaseModel):
     """Response body for a submitted task and the run queued for it."""
 

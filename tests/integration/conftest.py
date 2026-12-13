@@ -83,14 +83,18 @@ class Stack:
         }
         return self.start(name, ["app.modules.execution.run_worker"], env)
 
-    def api(self) -> str:
+    def api(self, extra: dict[str, str] | None = None) -> str:
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
             port = probe.getsockname()[1]
         self.start(
             "api",
             ["uvicorn", "app.main:app", "--port", str(port)],
-            {"RUN_EVENTS_POLL_SECONDS": "0.1"},
+            {
+                "RUN_EVENTS_POLL_SECONDS": "0.1",
+                "RUN_WORKER_REPOSITORIES_FILE": str(self.repository.profiles),
+                **(extra or {}),
+            },
         )
         url = f"http://127.0.0.1:{port}"
         deadline = time.monotonic() + 20
