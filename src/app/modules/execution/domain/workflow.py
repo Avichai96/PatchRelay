@@ -11,6 +11,7 @@ from app.modules.execution.domain.constants import (
     CHANGING_STAGES,
     MAX_DIFF_CHARS,
     STAGES,
+    SUPPORTED_POLICY_VERSIONS,
     TRUNCATED,
 )
 from app.modules.execution.domain.events import NewEvent, Transition
@@ -20,6 +21,7 @@ from app.modules.execution.domain.snapshot import (
     Approval,
     ApprovalRequest,
     Budget,
+    CompletedOperation,
     CompletedStep,
     Operation,
     RunResult,
@@ -30,6 +32,7 @@ from app.modules.execution.domain.snapshot import (
 from app.modules.execution.domain.types import (
     Decision,
     EventType,
+    OperationKind,
     RunStatus,
     Stage,
     StageOutcome,
@@ -64,6 +67,10 @@ class Workflow:
     ) -> Transition:
         """Hand a queued run, or one whose owner stopped, to a worker."""
         self._require(snapshot, RunStatus.QUEUED, RunStatus.RUNNING)
+        if snapshot.policy_version not in SUPPORTED_POLICY_VERSIONS:
+            raise InvalidTransitionError(
+                f"policy {snapshot.policy_version} is not supported by this code"
+            )
         resumed = bool(
             snapshot.status is RunStatus.RUNNING
             or snapshot.completed_steps
@@ -77,6 +84,42 @@ class Workflow:
                 "worker_id": worker_id,
                 "generation": generation,
                 "resumed": resumed,
+            },
+        )
+
+    def hand_off(
+        self,
+        snapshot: RunSnapshot,
+        *,
+        package_hash: str,
+        models: ModelPlan | None,
+        actor: str,
+    ) -> Transition:
+        """Reopen a queued or blocked run for new models at the stage it stopped on.
+
+        The budget stays as it was. New models replace the request and clear the
+        pinned plan, so the next stage resolves and pins them again.
+        """
+        self._require(snapshot, RunStatus.QUEUED, RunStatus.BLOCKED)
+        changes: dict[str, Any] = {
+            "handoffs": (*snapshot.handoffs, package_hash),
+            "status": RunStatus.QUEUED,
+            "attempt": 0,
+            "in_flight": None,
+        }
+        if models is not None:
+            changes |= {"requested_models": models, "models": None}
+        before = snapshot.models.stages if snapshot.models else {}
+        return self._transition(
+            self._with(snapshot, **changes),
+            "api",
+            EventType.RUN_HANDED_OFF,
+            data={
+                "package_hash": package_hash,
+                "actor": actor,
+                "from_status": snapshot.status.value,
+                "from_models": [*sorted({s.label() for s in before.values()})],
+                "new_models": models is not None,
             },
         )
 
@@ -220,6 +263,7 @@ class Workflow:
                 ),
             }
         )
+        ledger = self._ledger(snapshot, stage, result)
         learned = {
             "branch": result.branch,
             "base_sha": result.base_sha,
@@ -238,10 +282,35 @@ class Workflow:
         return self._with(
             snapshot,
             completed_steps=(*snapshot.completed_steps, step),
+            completed_operations=(*snapshot.completed_operations, *ledger),
             plan=result.plan or snapshot.plan,
             budget=budget,
             in_flight=None,
             **changes,
+        )
+
+    @staticmethod
+    def _ledger(
+        snapshot: RunSnapshot, stage: Stage, result: StageResult
+    ) -> tuple[CompletedOperation, ...]:
+        """Name the Git objects a finished stage left, so a resume can find them."""
+        if snapshot.in_flight is None:
+            return ()
+        made = {Stage.PLANNING: result.branch, Stage.IMPLEMENTING: result.head_sha}
+        kinds = {
+            Stage.PLANNING: OperationKind.BRANCH,
+            Stage.IMPLEMENTING: OperationKind.COMMIT,
+        }
+        ref = made.get(stage)
+        if ref is None or result.outcome is not StageOutcome.PASSED:
+            return ()
+        return (
+            CompletedOperation(
+                operation_id=snapshot.in_flight.operation_id,
+                stage=stage,
+                kind=kinds[stage],
+                ref=ref,
+            ),
         )
 
     @staticmethod

@@ -23,6 +23,7 @@ from app.modules.execution.agents import (
     ReviewerAgent,
 )
 from app.modules.execution.agents.constants import ASK_LIMIT
+from app.modules.execution.domain.handoff import HandoffPackage
 from app.modules.execution.domain.profile import RepositoryProfile
 from app.modules.execution.domain.provider import ModelProvider, ProviderError
 from app.modules.execution.domain.result import StageResult
@@ -31,7 +32,12 @@ from app.modules.execution.domain.selection import (
     ModelSelection,
 )
 from app.modules.execution.domain.snapshot import CheckResult, RunSnapshot
-from app.modules.execution.domain.types import CheckStatus, Stage, StageOutcome
+from app.modules.execution.domain.types import (
+    CheckStatus,
+    OperationKind,
+    Stage,
+    StageOutcome,
+)
 from app.modules.execution.run_worker.constants import (
     MAX_CONTEXT_DIFF_CHARS,
     STEP_TRAILER,
@@ -111,13 +117,6 @@ class StageExecutor:
             profile = self.profiles.get(snapshot.task.repository)
         except ProfileError as error:
             return self._blocked(str(error))
-        handlers = {
-            Stage.PLANNING: self._plan,
-            Stage.IMPLEMENTING: self._implement,
-            Stage.CHECKING: self._check,
-            Stage.REVIEWING: self._review,
-            Stage.DELIVERING: self._deliver,
-        }
         try:
             job = StageJob(
                 snapshot,
@@ -126,7 +125,7 @@ class StageExecutor:
                 hooks,
                 self._advisor(snapshot, profile),
             )
-            result = await handlers[snapshot.stage](job)
+            result = await self._stage(job, snapshot.stage)
         except ProviderUnavailableError as error:
             # Retrying cannot install or configure a provider.
             return self._blocked(str(error))
@@ -164,6 +163,53 @@ class StageExecutor:
                 "summary": summary,
             }
         )
+
+    async def _stage(self, job: StageJob, stage: Stage) -> StageResult:
+        handlers = {
+            Stage.PLANNING: self._plan,
+            Stage.IMPLEMENTING: self._implement,
+            Stage.CHECKING: self._check,
+            Stage.REVIEWING: self._review,
+            Stage.DELIVERING: self._deliver,
+        }
+        result = await self._reconcile(job) or await handlers[stage](job)
+        if job.snapshot.models is None and result.models is None:
+            # After a handoff the new models are resolved once, here.
+            result = result.model_copy(update={"models": self._pin(job)[0]})
+        return result
+
+    async def _reconcile(self, job: StageJob) -> StageResult | None:
+        """Check what the snapshot says was done against Git; block on a mismatch.
+
+        It runs before every stage, and it is what makes a handed-over run safe to
+        continue: its commits must exist, descend from the base and include the
+        ledger's last commit.
+        """
+        snapshot = job.snapshot
+        if not (snapshot.branch and snapshot.base_sha and snapshot.head_sha):
+            return None
+        repository = job.profile.path
+        try:
+            for operation in snapshot.completed_operations:
+                await self.git.resolve(repository, operation.ref)
+            await self.git.resolve(repository, snapshot.head_sha)
+        except GitClientError:
+            return self._blocked("a commit the run recorded is not in the repository")
+        if not await self.git.is_ancestor(
+            repository, snapshot.base_sha, snapshot.head_sha
+        ):
+            return self._blocked("the recorded head does not descend from the base")
+        commits = [
+            op.ref
+            for op in snapshot.completed_operations
+            if op.kind is OperationKind.COMMIT
+        ]
+        # The owner may add commits of their own, so the head only has to contain it.
+        if commits and not await self.git.is_ancestor(
+            repository, commits[-1], snapshot.head_sha
+        ):
+            return self._blocked("the recorded head lacks the last commit made")
+        return None
 
     def _pin(self, job: StageJob) -> tuple[ModelPlan, tuple[str, ...]]:
         return self._pin_for(job.snapshot, job.profile)
@@ -376,6 +422,7 @@ class StageExecutor:
             "Protected paths": ", ".join(job.profile.protected_paths),
             "Plan": "\n".join(snapshot.plan),
             "Feedback to address": snapshot.feedback,
+            "Handoff": HandoffPackage.brief(snapshot) if snapshot.handoffs else "",
         }
         if diff:
             sections["Diff under review"] = diff[:MAX_CONTEXT_DIFF_CHARS]

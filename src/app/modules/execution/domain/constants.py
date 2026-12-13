@@ -17,6 +17,9 @@ REPAIRING_STAGES = frozenset((Stage.CHECKING, Stage.REVIEWING))
 # Delivering asks for changes when the approved commit is no longer the head.
 CHANGING_STAGES = REPAIRING_STAGES | {Stage.DELIVERING}
 
+# The policies this code can resume; a run of any other policy is not touched.
+SUPPORTED_POLICY_VERSIONS = frozenset({"m2"})
+
 MAX_DIFF_CHARS = 200_000
 
 TRUNCATED = "\n[diff truncated: inspect the branch before approving]\n"

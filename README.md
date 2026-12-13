@@ -62,6 +62,12 @@ times per stage through `ask_advisor`; the planner may ask too. Its tokens are b
 apart (`advisor_tokens_remaining`) and logged as `advisor_usage` on each completed stage.
 If the advisor fails, the stage goes on without advice and its context says so.
 
+A run that is queued or blocked can be given to other models. `GET /runs/<id>/handoff`
+returns a sealed package (goal, constraints, exact revision, evidence, hypotheses, the
+ledger of what was done, the remaining work). `POST /runs/<id>/handoff` with
+`{"package": ..., "models": {...}}` reopens the run for those models at the stage that
+stopped it; a package that was changed, or made before the run moved, gets a 422 or a 409.
+
 For Bedrock, use `bedrock:<model id or inference profile>@effort`. Credentials come
 from boto3's usual lookup (a profile, environment or SSO), never from this repository;
 `BEDROCK_REGION` (default `us-east-1`) and `BEDROCK_PROFILE` pick where and as whom.

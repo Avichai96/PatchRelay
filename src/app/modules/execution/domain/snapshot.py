@@ -11,6 +11,7 @@ from app.modules.execution.domain.selection import ModelPlan
 from app.modules.execution.domain.types import (
     CheckStatus,
     Decision,
+    OperationKind,
     RunStatus,
     Severity,
     Stage,
@@ -53,6 +54,18 @@ class Operation(FrozenModel):
     operation_id: str
     stage: Stage
     attempt: int
+
+
+class CompletedOperation(FrozenModel):
+    """An external action that finished, and the Git object it left.
+
+    A resumed run reads this ledger instead of repeating the action.
+    """
+
+    operation_id: str
+    stage: Stage
+    kind: OperationKind
+    ref: str
 
 
 class CheckResult(FrozenModel):
@@ -131,6 +144,9 @@ class RunSnapshot(FrozenModel):
     completed_steps: tuple[CompletedStep, ...] = ()
     pending_stages: tuple[Stage, ...] = ()
     in_flight: Operation | None = None
+    completed_operations: tuple[CompletedOperation, ...] = ()
+    # The content hash of every handoff package this run was resumed from.
+    handoffs: tuple[str, ...] = ()
     budget: Budget = Budget()
     # What the task asked for, and what planning resolved it to; a resumed run keeps
     # the pinned plan, even if the repository profile changes.

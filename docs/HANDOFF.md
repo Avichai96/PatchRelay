@@ -118,7 +118,8 @@ the interrupted stage as attempt 2. A stream of a run awaiting approval stays op
    and the `output_config.effort` field is unverified (the account answers every Converse
    call with `Operation not allowed`; the owner chose to move on). Step 1c (advisor) is
    done and tested with the fake provider only: `agents/advisor.py`, `tools/advice.py`,
-   `ModelPlan.advisor`, `Budget.advisor_tokens_remaining`. Next: handoff (Step 2).
+   `ModelPlan.advisor`, `Budget.advisor_tokens_remaining`. Step 2 (handoff) is built and tested with scripted providers: see ADR 0003.
+   Next: `GET /providers`, then cost telemetry.
 2. With a key and model from the owner (`OPENAI_API_KEY`, and `RUN_WORKER_DEFAULT_MODEL`, exported in
    the worker's shell), fix one small bug end to end and check each of these, none of
    which is verified:

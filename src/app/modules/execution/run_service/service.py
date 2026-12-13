@@ -9,19 +9,31 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.client.postgres_client import SessionDep
 from app.modules.execution.domain.events import NewEvent, Transition
+from app.modules.execution.domain.handoff import (
+    HandoffError,
+    HandoffInvalidError,
+    HandoffPackage,
+    HandoffState,
+)
 from app.modules.execution.domain.snapshot import RunSnapshot, Verdict
-from app.modules.execution.domain.types import EventType, RunStatus
+from app.modules.execution.domain.types import EventType, RunStatus, Stage
 from app.modules.execution.domain.workflow import InvalidTransitionError, Workflow
 from app.modules.execution.run_service.constants import ACTOR
 from app.modules.execution.run_service.exceptions import (
     RunConflictError,
+    RunHandoffError,
     RunLeaseLostError,
     RunNotFoundError,
     RunUnavailableError,
 )
 from app.modules.execution.run_service.model import Run, RunApproval, RunEvent
 from app.modules.execution.run_service.repository import RunRepository
-from app.modules.execution.run_service.schema import ApprovalCreate, ClaimedRun, Lease
+from app.modules.execution.run_service.schema import (
+    ApprovalCreate,
+    ClaimedRun,
+    HandoffCreate,
+    Lease,
+)
 from app.modules.execution.run_service.types import RunId
 
 logger = logging.getLogger(__name__)
@@ -71,6 +83,60 @@ class RunService:
         except (SQLAlchemyError, OSError) as error:
             raise RunUnavailableError from error
         return approval
+
+    async def export_handoff(self, run_id: RunId) -> HandoffPackage:
+        """Describe a run for the models that may continue it."""
+        run = await self.get(run_id)
+        try:
+            snapshot = RunSnapshot.model_validate(run.snapshot)
+        except ValidationError as error:
+            raise RunHandoffError("the run's snapshot cannot be read") from error
+        return HandoffPackage.build(snapshot, self._state(run))
+
+    async def hand_off(self, run_id: RunId, data: HandoffCreate) -> Run:
+        """Give a queued or blocked run to new models, if nothing moved since export.
+
+        The ownership change is one conditional update on the lease generation and
+        the event sequence, so of two imports of one package only one succeeds.
+        """
+        package = data.package
+        try:
+            package.verify()
+            if package.run_id != run_id:
+                raise HandoffInvalidError("the package is for another run")
+            run = await self.get(run_id)
+            snapshot = RunSnapshot.model_validate(run.snapshot)
+            package.check_current(self._state(run), snapshot)
+            transition = self.workflow.hand_off(
+                snapshot,
+                package_hash=package.content_hash,
+                models=data.models,
+                actor=ACTOR,
+            )
+        except HandoffError as error:
+            if isinstance(error, HandoffInvalidError):
+                raise RunHandoffError(str(error)) from error
+            raise RunConflictError(str(error)) from error
+        except (ValidationError, InvalidTransitionError) as error:
+            raise RunConflictError(f"the run cannot be handed off: {error}") from error
+        try:
+            moved = await self.repository.hand_off(run_id, package.state, transition)
+            await self.session.commit()
+        except (SQLAlchemyError, OSError) as error:
+            raise RunUnavailableError from error
+        if not moved:
+            raise RunConflictError("the run is owned or changed; export it again")
+        await self.session.refresh(run)
+        return run
+
+    @staticmethod
+    def _state(run: Run) -> HandoffState:
+        return HandoffState(
+            status=RunStatus(run.status),
+            stage=Stage(run.stage) if run.stage else None,
+            lease_generation=run.lease_generation,
+            last_event_seq=run.last_event_seq,
+        )
 
     async def claim(self, worker_id: str, ttl_seconds: float) -> ClaimedRun | None:
         """Take ownership of one run, or return None when none is waiting."""

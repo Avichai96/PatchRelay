@@ -229,3 +229,9 @@ async def postgres(database: Database) -> AsyncIterator[PostgresClient]:
     client = PostgresClient(PostgresConfig(database=DATABASE))
     yield client
     await client.aclose()
+
+
+@pytest.fixture
+def buggy(tmp_path_factory: pytest.TempPathFactory) -> DemoRepository:
+    """Build a repository whose bug a scripted provider fixes."""
+    return DemoRepository(tmp_path_factory.mktemp("buggy"))

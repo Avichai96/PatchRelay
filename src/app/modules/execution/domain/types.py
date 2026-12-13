@@ -83,6 +83,7 @@ class EventType(StrEnum):
     RUN_COMPLETED = "run.completed"
     RUN_BLOCKED = "run.blocked"
     RUN_FAILED = "run.failed"
+    RUN_HANDED_OFF = "run.handed_off"
 
 
 class Effort(StrEnum):
@@ -91,3 +92,10 @@ class Effort(StrEnum):
     LOW = "low"
     MEDIUM = "medium"
     HIGH = "high"
+
+
+class OperationKind(StrEnum):
+    """The external effects a run's ledger records; each leaves a Git object."""
+
+    BRANCH = "branch"
+    COMMIT = "commit"

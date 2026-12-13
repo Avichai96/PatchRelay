@@ -5,8 +5,6 @@ The model is a script, so these prove the machinery and not any model's skill.
 
 import asyncio
 
-import pytest
-
 from app.client.fake_provider_client import FakeProviderClient, FakeProviderConfig
 from app.modules.execution.domain.provider import ProviderError, ProviderRequest, Usage
 from app.modules.execution.domain.selection import ModelPlan, ModelSelection
@@ -20,7 +18,6 @@ from app.modules.execution.run_worker.stages import StageExecutor, StageHooks
 from app.modules.execution.run_worker.worker import RunWorker
 from app.modules.execution.task_service.schema import TaskCreate
 from app.modules.execution.task_service.service import TaskService
-from tests.repos import DemoRepository
 
 FIX = {"path": "calc.py", "old_text": "a - b", "new_text": "a + b"}
 WRONG = {"path": "calc.py", "old_text": "a - b", "new_text": "a * b"}
@@ -48,11 +45,6 @@ class ScriptedProvider(FakeProviderClient):
 
     def stages(self) -> list[str]:
         return [request.stage.value for request in self.requests]
-
-
-@pytest.fixture
-def buggy(tmp_path_factory) -> DemoRepository:
-    return DemoRepository(tmp_path_factory.mktemp("buggy"))
 
 
 def worker_for(postgres, repository, provider) -> RunWorker:

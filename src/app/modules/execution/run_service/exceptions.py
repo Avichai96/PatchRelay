@@ -37,6 +37,13 @@ class RunConflictError(RunError):
     """
 
 
+class RunHandoffError(RunError):
+    """Raised when a handoff package is not whole or not for this code.
+
+    A route reports it as a 422 with this message.
+    """
+
+
 class RunUnavailableError(RunError):
     """Raised when the database fails or cannot be reached.
 

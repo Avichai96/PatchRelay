@@ -4,6 +4,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
+from app.modules.execution.domain.handoff import HandoffPackage
+from app.modules.execution.domain.selection import ModelPlan
 from app.modules.execution.domain.snapshot import RunSnapshot
 from app.modules.execution.domain.types import (
     Decision,
@@ -63,6 +65,19 @@ class ApprovalCreate(BaseModel):
     comment: str = Field(
         default="", max_length=MAX_COMMENT_LENGTH, pattern=r"^[^\x00]*$"
     )
+
+
+class HandoffCreate(BaseModel):
+    """Request body that gives a run to other models.
+
+    The package is sealed by its hash, so the new models travel beside it.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    package: HandoffPackage
+    # None keeps the models the run already has pinned.
+    models: ModelPlan | None = None
 
 
 class ApprovalRead(BaseModel):

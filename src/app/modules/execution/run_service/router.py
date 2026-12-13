@@ -15,11 +15,14 @@ from app.core.exceptions import (
     ConflictError,
     NotFoundError,
     ServiceUnavailableError,
+    UnprocessableContentError,
 )
+from app.modules.execution.domain.handoff import HandoffPackage
 from app.modules.execution.run_service.config import RunEventsConfig
 from app.modules.execution.run_service.constants import MAX_EVENT_SEQ
 from app.modules.execution.run_service.exceptions import (
     RunConflictError,
+    RunHandoffError,
     RunNotFoundError,
     RunUnavailableError,
 )
@@ -28,6 +31,7 @@ from app.modules.execution.run_service.model import Run, RunApproval
 from app.modules.execution.run_service.schema import (
     ApprovalCreate,
     ApprovalRead,
+    HandoffCreate,
     RunRead,
 )
 from app.modules.execution.run_service.service import RunService
@@ -66,6 +70,36 @@ async def decide_run(
         raise NotFoundError(str(error)) from error
     except RunConflictError as error:
         raise ConflictError(str(error)) from error
+    except RunUnavailableError as error:
+        raise ServiceUnavailableError(str(error)) from error
+
+
+@router.get("/{run_id}/handoff")
+async def export_handoff(run_id: RunId, service: ServiceDep) -> HandoffPackage:
+    try:
+        return await service.export_handoff(run_id)
+    except RunNotFoundError as error:
+        raise NotFoundError(str(error)) from error
+    except RunHandoffError as error:
+        raise UnprocessableContentError(str(error)) from error
+    except RunUnavailableError as error:
+        raise ServiceUnavailableError(str(error)) from error
+
+
+@router.post("/{run_id}/handoff", response_model=RunRead)
+async def hand_off_run(
+    run_id: RunId,
+    data: HandoffCreate,
+    service: ServiceDep,
+) -> Run:
+    try:
+        return await service.hand_off(run_id, data)
+    except RunNotFoundError as error:
+        raise NotFoundError(str(error)) from error
+    except RunConflictError as error:
+        raise ConflictError(str(error)) from error
+    except RunHandoffError as error:
+        raise UnprocessableContentError(str(error)) from error
     except RunUnavailableError as error:
         raise ServiceUnavailableError(str(error)) from error
 

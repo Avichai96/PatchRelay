@@ -26,6 +26,21 @@ class GitClient:
         except OSError as error:
             raise GitClientError("git rev-parse could not run") from error
 
+    async def is_ancestor(
+        self, repository: Path, ancestor: str, descendant: str
+    ) -> bool:
+        """Whether descendant has ancestor in its history; False if unrelated."""
+        try:
+            base = await self._run(repository, "merge-base", ancestor, descendant)
+        except GitClientError as error:
+            logger.warning(
+                "No common history for %s and %s: %s", ancestor, descendant, error
+            )
+            return False
+        except OSError as error:
+            raise GitClientError("git merge-base could not run") from error
+        return base.strip() == ancestor
+
     async def move_branch(
         self, repository: Path, branch: str, new: str, old: str = NO_COMMIT
     ) -> bool:

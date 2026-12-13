@@ -12,6 +12,7 @@ from sqlmodel import col, select
 from app.client.postgres_client import PostgresSession
 from app.modules.execution.domain.constants import EVENT_SCHEMA_VERSION
 from app.modules.execution.domain.events import NewEvent, Transition
+from app.modules.execution.domain.handoff import HandoffState
 from app.modules.execution.domain.types import RunStatus
 from app.modules.execution.run_service.constants import EVENT_BATCH_SIZE
 from app.modules.execution.run_service.model import Run, RunApproval, RunEvent
@@ -97,6 +98,44 @@ class RunRepository:
         )
         row = (await self.session.exec(statement)).one()
         await self.append(lease.run_id, transition.events, last_seq=row[0])
+
+    async def hand_off(
+        self, run_id: RunId, expected: HandoffState, transition: Transition
+    ) -> bool:
+        """Reopen a run in one conditional update; False if anything moved first.
+
+        The generation moves up, so a former owner's writes no longer match.
+        """
+        snapshot = transition.snapshot
+        statement = (
+            update(Run)
+            .where(
+                col(Run.id) == run_id,
+                col(Run.lease_generation) == expected.lease_generation,
+                col(Run.last_event_seq) == expected.last_event_seq,
+                col(Run.status) == expected.status,
+                or_(
+                    col(Run.lease_owner).is_(None),
+                    col(Run.lease_expires_at) < func.clock_timestamp(),
+                ),
+            )
+            .values(
+                status=snapshot.status,
+                stage=snapshot.stage,
+                snapshot=snapshot.model_dump(mode="json"),
+                last_event_seq=col(Run.last_event_seq) + len(transition.events),
+                lease_generation=col(Run.lease_generation) + 1,
+                lease_owner=None,
+                lease_expires_at=None,
+                updated_at=func.clock_timestamp(),
+            )
+            .returning(col(Run.last_event_seq))
+        )
+        row = (await self.session.exec(statement)).first()
+        if row is None:
+            return False
+        await self.append(run_id, transition.events, last_seq=row[0])
+        return True
 
     async def renew(self, lease: Lease, ttl_seconds: float) -> bool:
         statement = (
