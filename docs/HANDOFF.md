@@ -18,7 +18,13 @@ Updated December 13, 2026.
   advisor budget charged apart), and a handoff (a run blocked on the missing provider
   `anthropic` was exported, imported with `openai:gpt-5.5@medium`, resumed at planning,
   and reached the same one-line diff; a second import of the package is refused). The
-  three runs wait for the owner's approval; nothing was approved on their behalf. Not run
+  A fourth run proved the portability test on real models: `gpt-5.5` planned,
+  implemented and passed the check (commit `db513e3aeb`, in the ledger), the run blocked
+  at review on an uninstalled provider, and after a handoff `gpt-5.4@medium` reviewed the
+  same head, so the approval request names that SHA. This is two models of one vendor, so
+  the criterion of two real providers stays open until a second vendor answers a call.
+  The four runs wait for the owner's approval; nothing was approved on their behalf (the
+  session's permission check refused it, correctly: approval is the owner's). Not run
   for real: failover and Bedrock (`Operation not allowed`).
 - The Anthropic adapter (`client/anthropic_client/`, the official `anthropic` SDK) is
   written from the `claude-api` skill and tested with a mock transport only. Unverified
@@ -35,13 +41,13 @@ Updated December 13, 2026.
   `OPENAI_MAX_WAIT_SECONDS` (60) is left to the stage's own backoff. Verified with a mock
   transport only; the next real run will show it. Up to 6 waits of 60 s can approach the
   900 s stage timeout on a very slow stage; not changed.
-- Branch: `main`. The results below are for the tree of `e7e306d`; this file's own update
+- Branch: `main`. The results below are for the tree of `921e4c3`; this file's own update
   is the commit after it. The working tree was clean when they were taken.
 - Verification, from the repository root with
   `UV_ENV_FILE="environment/local/local.config.env environment/local/local.secret.env"`
   and Postgres up (`docker compose up --detach --wait postgres`):
   `uv run format` passed, `uv run --with mypy mypy --strict src migrations` passed
-  (115 files), `uv run pytest` gave 145 passed in 143 s. Three tests failed once each
+  (120 files), `uv run pytest` gave 164 passed in 187 s. Three tests failed once each
   under machine load in an earlier run and passed alone; the cause is not found.
 
 ## Completed
