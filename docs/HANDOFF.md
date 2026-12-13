@@ -12,8 +12,14 @@ Updated December 13, 2026.
   request for a one-line diff. The run was left waiting for the owner's approval. The
   usage log counted 11 calls, 8,265 input and 500 output tokens, with no cost because no
   prices are set. The first attempt failed on `credit_balance_exhausted`, which is how the
-  usage-limit code was found. Not yet run for real: the advisor, handoff between two real
-  providers, failover, and Bedrock (`Operation not allowed`).
+  usage-limit code was found.
+- Also run for real that day, on the same demo repository: an advised run (`gpt-5.5`
+  executor, `gpt-5.4-mini` advisor: one advisor call of 341 input and 94 output tokens,
+  advisor budget charged apart), and a handoff (a run blocked on the missing provider
+  `anthropic` was exported, imported with `openai:gpt-5.5@medium`, resumed at planning,
+  and reached the same one-line diff; a second import of the package is refused). The
+  three runs wait for the owner's approval; nothing was approved on their behalf. Not run
+  for real: failover and Bedrock (`Operation not allowed`).
 - Finding, fixed: the implementing stage got `rate_limit_exceeded` (429) twice and
   succeeded on its third and last attempt, because a rate limit spent a stage attempt.
   The OpenAI adapter now waits as `Retry-After` asks (else 1, 2, 4... seconds) and tries
