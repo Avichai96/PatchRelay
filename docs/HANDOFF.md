@@ -5,11 +5,18 @@ Updated December 13, 2026.
 ## State
 
 - Task and milestone: **M3 (model selection, advisor, handoff) is built and verified with
-  scripted and fake providers only. No real model has completed a call.** The OpenAI key
-  is in `environment/local/local.secret.env` (ignored by git) and valid: it lists models.
-  The first real run (December 13, 2026, `openai:gpt-5.5@medium`, the demo repository)
-  reached the API and got HTTP 429 `credit_balance_exhausted`: the account needs credit.
-  Bedrock refuses every call (`Operation not allowed`).
+  scripted providers, and the OpenAI path ran once for real.** The key is in
+  `environment/local/local.secret.env` (ignored by git). On December 13, 2026,
+  `openai:gpt-5.5@medium` fixed the demo repository's `add()` bug end to end: plan,
+  patch, registered check in Docker (passed), review (no findings), and an approval
+  request for a one-line diff. The run was left waiting for the owner's approval. The
+  usage log counted 11 calls, 8,265 input and 500 output tokens, with no cost because no
+  prices are set. The first attempt failed on `credit_balance_exhausted`, which is how the
+  usage-limit code was found. Not yet run for real: the advisor, handoff between two real
+  providers, failover, and Bedrock (`Operation not allowed`).
+- Finding: the implementing stage got `rate_limit_exceeded` (429) twice and succeeded on
+  its third and last attempt. A rate limit spends a stage attempt, and the backoff
+  (2 s, then 4 s) ignores the provider's retry hint. A busier run could fail on it.
 - Branch: `main`. The results below are for the tree of `e7e306d`; this file's own update
   is the commit after it. The working tree was clean when they were taken.
 - Verification, from the repository root with
