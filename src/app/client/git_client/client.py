@@ -71,6 +71,13 @@ class GitClient:
         except OSError as error:
             raise GitClientError("git worktree remove could not run") from error
 
+    async def prune_worktrees(self, repository: Path) -> None:
+        """Forget worktrees whose directory is gone, as after a killed worker."""
+        try:
+            await self._run(repository, "worktree", "prune")
+        except OSError as error:
+            raise GitClientError("git worktree prune could not run") from error
+
     async def commit_all(self, worktree: Path, message: str) -> str | None:
         """Commit every change in the worktree; return None when there is none."""
         try:

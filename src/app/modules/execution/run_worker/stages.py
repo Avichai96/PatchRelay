@@ -7,6 +7,7 @@ import asyncio
 import contextlib
 import json
 import shutil
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
@@ -113,6 +114,32 @@ class StageExecutor:
         self.worktree_root = worktree_root
         self.git = git or GitClient()
         self.docker = docker or DockerClient()
+
+    async def sweep(self, older_than_seconds: float) -> int:
+        """Remove worktrees a killed worker left behind; return how many.
+
+        A directory is stale once it is older than a stage may run, so a live stage
+        of another worker on the same root is never touched.
+        """
+        removed = await asyncio.to_thread(self._remove_stale, older_than_seconds)
+        for profile in self.profiles.all():
+            await self.git.prune_worktrees(profile.path)
+        return removed
+
+    def _remove_stale(self, older_than_seconds: float) -> int:
+        if not self.worktree_root.is_dir():
+            return 0
+        cutoff = time.time() - older_than_seconds
+        removed = 0
+        for run_dir in self.worktree_root.iterdir():
+            for attempt in run_dir.iterdir() if run_dir.is_dir() else ():
+                if attempt.is_dir() and attempt.stat().st_mtime < cutoff:
+                    shutil.rmtree(attempt, ignore_errors=True)
+                    removed += 1
+            # Only an empty directory goes; a live attempt keeps its parent.
+            with contextlib.suppress(OSError):
+                run_dir.rmdir()
+        return removed
 
     async def execute(self, snapshot: RunSnapshot, hooks: StageHooks) -> StageResult:
         if snapshot.in_flight is None or snapshot.stage is None:

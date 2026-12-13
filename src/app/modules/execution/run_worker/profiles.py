@@ -18,6 +18,17 @@ class ProfileStore:
     def __init__(self, path: Path) -> None:
         self.path = path
 
+    def all(self) -> list[RepositoryProfile]:
+        """Return every registered profile."""
+        try:
+            with self.path.open("rb") as file:
+                repositories = tomllib.load(file).get("repositories", {})
+            return [RepositoryProfile.model_validate(r) for r in repositories.values()]
+        except (OSError, tomllib.TOMLDecodeError, ValidationError) as error:
+            raise ProfileError(
+                f"the repository profiles cannot be loaded: {type(error).__name__}"
+            ) from error
+
     def get(self, name: str) -> RepositoryProfile:
         try:
             with self.path.open("rb") as file:

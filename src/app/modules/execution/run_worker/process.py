@@ -5,13 +5,14 @@ import contextlib
 import logging
 import signal
 
+from app.client.git_client import GitClientError
 from app.client.postgres_client import postgres
 from app.modules.execution.domain.selection import ModelSelection
 from app.modules.execution.run_worker.catalog import CatalogLoader
 from app.modules.execution.run_worker.config import RunWorkerConfig
 from app.modules.execution.run_worker.constants import PROVIDER_FACTORIES
 from app.modules.execution.run_worker.exceptions import RunWorkerError
-from app.modules.execution.run_worker.profiles import ProfileStore
+from app.modules.execution.run_worker.profiles import ProfileError, ProfileStore
 from app.modules.execution.run_worker.registry import ProviderRegistry
 from app.modules.execution.run_worker.stages import StageExecutor
 from app.modules.execution.run_worker.worker import RunWorker
@@ -27,7 +28,7 @@ class WorkerProcess:
 
     def __init__(self) -> None:
         self.config = RunWorkerConfig()
-        executor = StageExecutor(
+        self.executor = executor = StageExecutor(
             ProviderRegistry(
                 PROVIDER_FACTORIES,
                 CatalogLoader().load(self.config.models_file),
@@ -50,6 +51,7 @@ class WorkerProcess:
             self.config.worker_id,
             self.config.default_model,
         )
+        await self._sweep()
         try:
             while not self.worker.stopping.is_set():
                 if not await self._work():
@@ -57,6 +59,16 @@ class WorkerProcess:
         finally:
             await postgres.aclose()
         logger.info("Worker %s stopped", self.config.worker_id)
+
+    async def _sweep(self) -> None:
+        """Clear what a worker that was killed left behind; never stop the start."""
+        try:
+            removed = await self.executor.sweep(self.config.stage_timeout_seconds * 2)
+        except (ProfileError, GitClientError, OSError):
+            logger.warning("Could not clean old worktrees", exc_info=True)
+            return
+        if removed:
+            logger.info("Removed %d worktrees of an earlier worker", removed)
 
     async def _work(self) -> bool:
         try:
