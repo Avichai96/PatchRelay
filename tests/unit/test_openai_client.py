@@ -10,6 +10,7 @@ from app.modules.execution.domain.provider import (
     ProviderRequest,
     ToolDefinition,
     ToolResult,
+    UsageLimitError,
 )
 from app.modules.execution.domain.selection import ModelSelection
 from app.modules.execution.domain.types import Stage
@@ -56,6 +57,17 @@ async def test_each_request_resends_the_whole_stage_statelessly() -> None:
         *OUTPUT,
         {"type": "function_call_output", "call_id": "c1", "output": "ERROR: no"},
     ]
+
+
+@pytest.mark.parametrize(
+    "code",
+    ["credit_balance_exhausted", "insufficient_quota", "billing_hard_limit_reached"],
+)
+async def test_an_account_out_of_credit_is_a_usage_limit(code: str) -> None:
+    body = {"error": {"code": code}}
+    transport = httpx.MockTransport(lambda _: httpx.Response(429, json=body))
+    with pytest.raises(UsageLimitError):
+        await OpenAIClient(CONFIG, transport=transport).open(REQUEST).send(())
 
 
 @pytest.mark.parametrize(

@@ -5,8 +5,11 @@ Updated December 13, 2026.
 ## State
 
 - Task and milestone: **M3 (model selection, advisor, handoff) is built and verified with
-  scripted and fake providers only. No real model has run**: the OpenAI key was never
-  supplied and the Bedrock account refuses every call (`Operation not allowed`).
+  scripted and fake providers only. No real model has completed a call.** The OpenAI key
+  is in `environment/local/local.secret.env` (ignored by git) and valid: it lists models.
+  The first real run (December 13, 2026, `openai:gpt-5.5@medium`, the demo repository)
+  reached the API and got HTTP 429 `credit_balance_exhausted`: the account needs credit.
+  Bedrock refuses every call (`Operation not allowed`).
 - Branch: `main`. The results below are for the tree of `e7e306d`; this file's own update
   is the commit after it. The working tree was clean when they were taken.
 - Verification, from the repository root with
@@ -87,9 +90,10 @@ checks that need dependencies or a network.
 - A failed model call repeats the whole stage, after a wait that doubles from
   `RUN_WORKER_RETRY_BACKOFF_SECONDS` (default 2) up to `..._MAX_SECONDS` (default 60).
   The calls of a stage that errored are not in the usage log.
-- Failover on a usage limit is unverified against real providers: OpenAI maps the codes
-  `insufficient_quota` and `billing_hard_limit_reached`, Bedrock maps
-  `ServiceQuotaExceededException`; both come from documentation, not from a real refusal.
+- Failover on a usage limit is verified for one real code only: OpenAI answered 429
+  `credit_balance_exhausted`, which is mapped. `insufficient_quota`,
+  `billing_hard_limit_reached` and Bedrock's `ServiceQuotaExceededException` come from
+  documentation, not from a real refusal.
   The next stage starts on the primary model again, since nothing marks it as spent.
 - The approval diff is cut at 200,000 characters, with a notice.
 

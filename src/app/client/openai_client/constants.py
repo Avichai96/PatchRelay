@@ -1,4 +1,7 @@
 """Fixed values of the OpenAI adapter."""
 
 # Error codes that mean the account has no quota or credit left.
-USAGE_LIMIT_CODES = frozenset({"insufficient_quota", "billing_hard_limit_reached"})
+# credit_balance_exhausted is the one seen from the real API (HTTP 429).
+USAGE_LIMIT_CODES = frozenset(
+    {"credit_balance_exhausted", "insufficient_quota", "billing_hard_limit_reached"}
+)
