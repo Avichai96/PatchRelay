@@ -48,7 +48,11 @@ expensive one is paid for a few short consultations.
 
 Bedrock, Anthropic, OpenAI and Gemini, each an adapter of `ModelProvider`; the order
 follows the credentials available. A `usage_limit` error subtype triggers failover to
-another selection instead of a retry. Local discovery (`GET /providers`) lists API keys
+another selection instead of a retry. Built: `UsageLimitError`, and `ModelPlan.failover`,
+the models that take the stage over in order; it is pinned with the plan. The stage reruns
+on the next model within the same attempt and says so in its summary; the last model's
+error is an ordinary stage error. The adapters' mapping of provider errors to it is
+unverified. Local discovery (`GET /providers`) lists API keys
 in the environment and AWS credential files, probing passively: it starts no session,
 calls no provider and returns only the names of what it found, never a value. Built:
 `provider_service/`; not built: the probe of a local server. It reports the API

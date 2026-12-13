@@ -75,6 +75,14 @@ without them the cost is `null` and `unpriced_calls` counts the calls left out. 
 `models` may also hold `repair`, a list of models for the implementer's 1st, 2nd... repair
 after a failed check, so a stubborn failure moves to a stronger model.
 
+`POST /tasks` takes an optional `Idempotency-Key` header. A repeat of the same request
+returns the first answer (200 instead of 201) and queues nothing; the same key with a
+different request is a 409. A task's `models` may hold `failover`, models that take a stage
+over, in order, when its own model reports that its quota or credit is used up. A failed
+stage is retried after a wait of `RUN_WORKER_RETRY_BACKOFF_SECONDS` (default 2), doubling
+up to `RUN_WORKER_RETRY_BACKOFF_MAX_SECONDS` (default 60). A worker removes worktrees left
+by a killed one when it starts.
+
 `GET /providers` lists each provider with its state (`ready`, `unconfigured` or
 `no_adapter`), the names of the credential variables and files found, and its catalog
 models. It makes no call to any provider and shows no value, only names. It describes

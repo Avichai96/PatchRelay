@@ -67,11 +67,18 @@ checks that need dependencies or a network.
 - No `operations` or `outbox` tables from the design; the commit trailer covers the one
   external action so far.
 - No export/import; one provider adapter. Both are M3.
-- `POST /tasks` is not idempotent. There is no authentication: the approver is `owner`.
+- `POST /tasks` is idempotent only when the client sends an `Idempotency-Key`. There is
+  no authentication: the approver is `owner`.
 - The API accepts any well-formed repository name; the worker blocks unknown ones.
-- A run keeps its `patchrelay/<run_id>` branch; nothing cleans old branches or the
-  worktrees a killed worker left under the worktree root.
-- A failed model call repeats the whole stage; there is no backoff.
+- A run keeps its `patchrelay/<run_id>` branch; nothing cleans old branches. A worker
+  removes worktrees older than twice the stage timeout when it starts, not while it runs.
+- A failed model call repeats the whole stage, after a wait that doubles from
+  `RUN_WORKER_RETRY_BACKOFF_SECONDS` (default 2) up to `..._MAX_SECONDS` (default 60).
+  The calls of a stage that errored are not in the usage log.
+- Failover on a usage limit is unverified against real providers: OpenAI maps the codes
+  `insufficient_quota` and `billing_hard_limit_reached`, Bedrock maps
+  `ServiceQuotaExceededException`; both come from documentation, not from a real refusal.
+  The next stage starts on the primary model again, since nothing marks it as spent.
 - The approval diff is cut at 200,000 characters, with a notice.
 
 ## Owner exercise
@@ -126,8 +133,11 @@ the interrupted stage as attempt 2. A stream of a run awaiting approval stays op
    server probe named in ADR 0003 is not built.
    Step 4 (cost log and repair ladder) is done: `domain/calls.py`, `run_service/usage.py`,
    `ModelPlan.repair`. Prices exist only if the owner adds them; none are bundled. Not
-   built: cheap models for commit text and log summaries. Next: Step 5 (idempotent
-   `POST /tasks`, `usage_limit` failover, cleanup, backoff).
+   built: cheap models for commit text and log summaries.
+   Step 5 is done: `Idempotency-Key` on `POST /tasks` (migration `c4f1a9d2b7e3`),
+   `ModelPlan.failover` with `UsageLimitError`, retry backoff, and a worktree sweep at
+   worker start. What is left needs the outside world: a real provider run (OpenAI key or
+   working Bedrock), the Anthropic and Gemini adapters, and a real repository.
 2. With a key and model from the owner (`OPENAI_API_KEY`, and `RUN_WORKER_DEFAULT_MODEL`, exported in
    the worker's shell), fix one small bug end to end and check each of these, none of
    which is verified:
