@@ -27,13 +27,26 @@ Updated December 13, 2026.
   session's permission check refused it, correctly: approval is the owner's). Not run
   for real: failover and Bedrock (`Operation not allowed`).
 - The Anthropic adapter (`client/anthropic_client/`, the official `anthropic` SDK) is
-  written from the `claude-api` skill and tested with a mock transport only. Unverified
-  against the real API: that the SDK's `Authorization: Bearer` header is accepted for an
-  `sk-ant` key, `output_config.effort` on `claude-opus-5-5`, `tool_choice: auto` giving a
-  tool call every turn, and the credit-balance error text that maps to a usage limit. It
-  does not enable the server-side refusal fallbacks (`ModelPlan.failover` is the
-  application's own route for a usage limit only; a refusal is a stage error). The catalog
-  prices for `anthropic` models come from the skill's cached price table (2026-11-03).
+  written from the `claude-api` skill. First real run (run `1aa49156-7cba-4b97-9464-c67a21f8a12b`,
+  `claude-sonnet-5-5@medium` for every stage): the demo bug was fixed end to end, the
+  run reached `waiting_for_approval` with the one-line diff, 8 calls, 12,219 input and
+  774 output tokens, estimated cost 0.032178. This verifies, against the real API: the
+  SDK's request and auth (the key is also accepted both as `x-api-key` and as `Bearer`
+  on `/v1/models`), `output_config.effort`, `tool_choice: auto` giving a tool call, the
+  replay of assistant content between turns, and the usage counts. Not verified: the
+  credit-balance error text that maps to a usage limit, `claude-opus-5-5` itself (only
+  Sonnet ran), and the prices (the skill's cached table, 2026-11-03). The run is
+  waiting for the owner's approval; it was not approved here. The adapter does not
+  enable the server-side refusal fallbacks (`ModelPlan.failover` is the application's own
+  route for a usage limit only; a refusal is a stage error). This is the first run on a
+  second real vendor. Cross-vendor handoff, run `05971df8-1d77-4750-bbd7-0962523c797a`: `gpt-5.5@medium` planned
+  and implemented (commit `46adbe7c54`, checks passed), the reviewing stage blocked on an
+  uninstalled provider (`gemini`), the package was exported and imported with
+  `claude-sonnet-5-5@medium` for reviewing, and Anthropic reviewed the same head; the
+  approval request names `46adbe7c54`. This closes the two-real-providers criterion for
+  OpenAI and Anthropic. It also showed that an unknown model on an installed provider
+  (`claude-x`) fails the stage on the API's 404 and ends the run as `failed`, which a
+  handoff cannot import (409); only an uninstalled provider blocks.
 - Finding, fixed: the implementing stage got `rate_limit_exceeded` (429) twice and
   succeeded on its third and last attempt, because a rate limit spent a stage attempt.
   The OpenAI adapter now waits as `Retry-After` asks (else 1, 2, 4... seconds) and tries
