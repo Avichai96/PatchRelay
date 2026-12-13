@@ -2,6 +2,8 @@
 # `efforts` lists the levels the model accepts; a request for another degrades to the
 # nearest one listed. Bedrock ids come from ListInferenceProfiles in us-east-1; the
 # efforts are the family's documented levels and are checked on first real use.
+# A model may also set input_per_million and output_per_million (price per million
+# tokens) to get cost estimates; none is set here because none was verified.
 
 [[models]]
 provider = "bedrock"

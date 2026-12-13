@@ -340,6 +340,7 @@ class Workflow:
             "provider": provider,
             "usage": result.usage.model_dump(),
             "advisor_usage": result.advisor_usage.model_dump(),
+            "calls": [call.model_dump(mode="json") for call in result.calls],
             "head_sha": result.head_sha,
             "checks": [
                 check.model_dump(mode="json", exclude={"output"})

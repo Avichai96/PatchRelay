@@ -123,7 +123,11 @@ the interrupted stage as attempt 2. A stream of a run awaiting approval stays op
    credential variable names and files found (never their values) and the bundled
    catalog models; it calls nothing, so `ready` for Bedrock does not mean it works. It
    describes the API process's environment, which may differ from a worker's. The local
-   server probe named in ADR 0003 is not built. Next: cost telemetry.
+   server probe named in ADR 0003 is not built.
+   Step 4 (cost log and repair ladder) is done: `domain/calls.py`, `run_service/usage.py`,
+   `ModelPlan.repair`. Prices exist only if the owner adds them; none are bundled. Not
+   built: cheap models for commit text and log summaries. Next: Step 5 (idempotent
+   `POST /tasks`, `usage_limit` failover, cleanup, backoff).
 2. With a key and model from the owner (`OPENAI_API_KEY`, and `RUN_WORKER_DEFAULT_MODEL`, exported in
    the worker's shell), fix one small bug end to end and check each of these, none of
    which is verified:

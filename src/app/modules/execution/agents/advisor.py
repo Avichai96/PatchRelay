@@ -3,6 +3,7 @@
 from pydantic import Field, ValidationError
 
 from app.modules.execution.agents.constants import ADVISE, ADVISOR_INSTRUCTIONS
+from app.modules.execution.domain.calls import ModelCall
 from app.modules.execution.domain.provider import (
     ModelProvider,
     ProviderError,
@@ -11,7 +12,7 @@ from app.modules.execution.domain.provider import (
     Usage,
 )
 from app.modules.execution.domain.selection import ModelSelection
-from app.modules.execution.domain.types import Stage
+from app.modules.execution.domain.types import CallRole, Stage
 from app.modules.execution.tools.base import ToolError, ToolInput
 
 
@@ -44,6 +45,7 @@ class Advisor:
         self.context = ""
         self.tokens_remaining = tokens_remaining
         self.usage = Usage()
+        self.calls: list[ModelCall] = []
         self.asked = 0
 
     async def consult(self, question: str) -> str:
@@ -67,6 +69,9 @@ class Advisor:
         )
         turn = await self.provider.open(request).send(())
         self.usage = self.usage.plus(turn.usage)
+        self.calls.append(
+            ModelCall(role=CallRole.ADVISOR, selection=self.selection, usage=turn.usage)
+        )
         call = next((c for c in turn.tool_calls if c.name == ADVISE), None)
         if call is None:
             raise ProviderError("the advisor gave no guidance")

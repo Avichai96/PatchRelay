@@ -68,6 +68,13 @@ ledger of what was done, the remaining work). `POST /runs/<id>/handoff` with
 `{"package": ..., "models": {...}}` reopens the run for those models at the stage that
 stopped it; a package that was changed, or made before the run moved, gets a 422 or a 409.
 
+`GET /runs/<id>/usage` adds up every model call of a run, executor and advisor, by role
+and model. Add `input_per_million` and `output_per_million` to a model in the file named by
+`RUN_WORKER_MODELS_FILE` to get an estimated cost; the bundled catalog has no prices, so
+without them the cost is `null` and `unpriced_calls` counts the calls left out. A task's
+`models` may also hold `repair`, a list of models for the implementer's 1st, 2nd... repair
+after a failed check, so a stubborn failure moves to a stronger model.
+
 `GET /providers` lists each provider with its state (`ready`, `unconfigured` or
 `no_adapter`), the names of the credential variables and files found, and its catalog
 models. It makes no call to any provider and shows no value, only names. It describes

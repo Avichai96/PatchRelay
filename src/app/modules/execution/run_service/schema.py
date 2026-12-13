@@ -1,6 +1,7 @@
 """Response schemas for the run service, and the lease a worker holds."""
 
 from datetime import datetime
+from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
@@ -112,3 +113,31 @@ class ClaimedRun(BaseModel):
 
     lease: Lease
     snapshot: RunSnapshot
+
+
+class ModelUsage(BaseModel):
+    """What the calls of one role, model and effort consumed."""
+
+    role: str
+    provider: str
+    model: str
+    effort: str | None
+    calls: int
+    input_tokens: int
+    output_tokens: int
+    estimated_cost: Decimal | None
+
+
+class UsageRead(BaseModel):
+    """What a run's model calls consumed, and what that probably cost.
+
+    The cost sums only calls whose model has prices in the catalog; unpriced_calls
+    says how many were left out, so a missing price is never read as zero.
+    """
+
+    calls: int
+    input_tokens: int
+    output_tokens: int
+    estimated_cost: Decimal | None
+    unpriced_calls: int
+    by_model: list[ModelUsage]

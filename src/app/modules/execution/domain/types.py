@@ -94,6 +94,13 @@ class Effort(StrEnum):
     HIGH = "high"
 
 
+class CallRole(StrEnum):
+    """Who a model call served: the stage's own model, or its advisor."""
+
+    EXECUTOR = "executor"
+    ADVISOR = "advisor"
+
+
 class OperationKind(StrEnum):
     """The external effects a run's ledger records; each leaves a Git object."""
 

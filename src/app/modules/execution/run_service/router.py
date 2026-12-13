@@ -33,6 +33,7 @@ from app.modules.execution.run_service.schema import (
     ApprovalRead,
     HandoffCreate,
     RunRead,
+    UsageRead,
 )
 from app.modules.execution.run_service.service import RunService
 from app.modules.execution.run_service.types import RunId
@@ -70,6 +71,16 @@ async def decide_run(
         raise NotFoundError(str(error)) from error
     except RunConflictError as error:
         raise ConflictError(str(error)) from error
+    except RunUnavailableError as error:
+        raise ServiceUnavailableError(str(error)) from error
+
+
+@router.get("/{run_id}/usage")
+async def get_usage(run_id: RunId, service: ServiceDep) -> UsageRead:
+    try:
+        return await service.usage(run_id)
+    except RunNotFoundError as error:
+        raise NotFoundError(str(error)) from error
     except RunUnavailableError as error:
         raise ServiceUnavailableError(str(error)) from error
 

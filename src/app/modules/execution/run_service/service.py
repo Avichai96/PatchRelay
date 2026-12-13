@@ -33,8 +33,10 @@ from app.modules.execution.run_service.schema import (
     ClaimedRun,
     HandoffCreate,
     Lease,
+    UsageRead,
 )
 from app.modules.execution.run_service.types import RunId
+from app.modules.execution.run_service.usage import UsageReport
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +66,14 @@ class RunService:
             return await self.repository.events_after(run_id, seq)
         except (SQLAlchemyError, OSError) as error:
             raise RunUnavailableError from error
+
+    async def usage(self, run_id: RunId) -> UsageRead:
+        try:
+            await self.get(run_id)
+            events = await self.repository.events_after(run_id, 0)
+        except (SQLAlchemyError, OSError) as error:
+            raise RunUnavailableError from error
+        return UsageReport().build(events)
 
     async def decide(self, run_id: RunId, data: ApprovalCreate) -> RunApproval:
         """Record the owner's decision once; a repeat returns the first record."""

@@ -6,12 +6,17 @@ nearest level it can, and says so.
 """
 
 from collections.abc import Sequence
+from decimal import Decimal
 from typing import Self
 
 from pydantic import Field
 
 from app.modules.execution.domain.base import FrozenModel
-from app.modules.execution.domain.constants import EFFORT_ORDER, MODEL_STAGES
+from app.modules.execution.domain.constants import (
+    EFFORT_ORDER,
+    MODEL_STAGES,
+    TOKENS_PER_PRICE_UNIT,
+)
 from app.modules.execution.domain.types import Effort, Stage
 
 
@@ -47,6 +52,9 @@ class ModelPlan(FrozenModel):
 
     default: ModelSelection | None = None
     stages: dict[Stage, ModelSelection] = Field(default_factory=dict)
+    # The implementer's models for its 1st, 2nd... repair, each stronger than the last;
+    # the last one serves any repair after it. Empty keeps the stage's own model.
+    repair: tuple[ModelSelection, ...] = ()
     # The model that advises the executors; None means no advice.
     advisor: ModelSelection | None = None
 
@@ -60,6 +68,9 @@ class ModelInfo(FrozenModel):
     provider: str
     model: str
     efforts: tuple[Effort, ...] = ()
+    # Prices per million tokens; unknown when absent, and then no cost is estimated.
+    input_per_million: Decimal | None = Field(default=None, ge=0)
+    output_per_million: Decimal | None = Field(default=None, ge=0)
 
 
 class ModelCatalog:
@@ -80,6 +91,22 @@ class ModelCatalog:
             f" using {offered}"
         )
         return selection.model_copy(update={"effort": nearest}), note
+
+    def cost(
+        self, selection: ModelSelection, input_tokens: int, output_tokens: int
+    ) -> Decimal | None:
+        """Estimate what a call cost, or None when the model's prices are unknown."""
+        info = self.models.get((selection.provider, selection.model))
+        if (
+            info is None
+            or info.input_per_million is None
+            or info.output_per_million is None
+        ):
+            return None
+        return (
+            info.input_per_million * input_tokens
+            + info.output_per_million * output_tokens
+        ) / TOKENS_PER_PRICE_UNIT
 
     @staticmethod
     def _nearest(wanted: Effort, offered: tuple[Effort, ...]) -> Effort | None:
@@ -112,4 +139,12 @@ class ModelCatalog:
             advisor, note = self.normalize(advisor)
             if note:
                 notes.append(f"advisor: {note}")
-        return ModelPlan(stages=stages, advisor=advisor), tuple(notes)
+        ladder = next((p.repair for p in layers if p and p.repair), ())
+        repair: list[ModelSelection] = []
+        for rung in ladder:
+            normalized, note = self.normalize(rung)
+            repair.append(normalized)
+            if note:
+                notes.append(f"repair: {note}")
+        plan = ModelPlan(stages=stages, repair=tuple(repair), advisor=advisor)
+        return plan, tuple(notes)

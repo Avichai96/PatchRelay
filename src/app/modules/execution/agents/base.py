@@ -6,6 +6,7 @@ from typing import ClassVar, Literal
 from pydantic import Field, ValidationError
 
 from app.modules.execution.agents.constants import FINISH, SHARED_INSTRUCTIONS
+from app.modules.execution.domain.calls import ModelCall
 from app.modules.execution.domain.provider import (
     ModelProvider,
     ProviderError,
@@ -17,7 +18,7 @@ from app.modules.execution.domain.provider import (
 from app.modules.execution.domain.result import StageResult
 from app.modules.execution.domain.selection import ModelSelection
 from app.modules.execution.domain.snapshot import RunSnapshot
-from app.modules.execution.domain.types import Stage, StageOutcome
+from app.modules.execution.domain.types import CallRole, Stage, StageOutcome
 from app.modules.execution.tools.base import Toolbox, ToolInput
 
 
@@ -66,12 +67,18 @@ class BaseAgent[AnswerT: Answer](ABC):
         )
         session = self.provider.open(request)
         usage = Usage()
+        calls: list[ModelCall] = []
         results: tuple[ToolResult, ...] = ()
         for _ in range(self.max_turns):
             turn = await session.send(results)
             usage = usage.plus(turn.usage)
+            calls.append(
+                ModelCall(
+                    role=CallRole.EXECUTOR, selection=self.selection, usage=turn.usage
+                )
+            )
             if usage.total >= snapshot.budget.tokens_remaining:
-                return self._stopped("token budget exhausted", usage)
+                return self._stopped("token budget exhausted", usage, calls)
             if not turn.tool_calls:
                 raise ProviderError("the model called no tool")
             answered: list[ToolResult] = []
@@ -83,7 +90,10 @@ class BaseAgent[AnswerT: Answer](ABC):
                         output, failed = f"invalid arguments: {error}", True
                     else:
                         return self.to_result(answer, usage).model_copy(
-                            update={"provider": self.selection.label()}
+                            update={
+                                "provider": self.selection.label(),
+                                "calls": tuple(calls),
+                            }
                         )
                 else:
                     output, failed = await self.toolbox.invoke(
@@ -93,7 +103,7 @@ class BaseAgent[AnswerT: Answer](ABC):
                     ToolResult(call_id=call.call_id, output=output, is_error=failed)
                 )
             results = tuple(answered)
-        return self._stopped("turn limit reached without an answer", usage)
+        return self._stopped("turn limit reached without an answer", usage, calls)
 
     @abstractmethod
     def to_result(self, answer: AnswerT, usage: Usage) -> StageResult:
@@ -107,5 +117,10 @@ class BaseAgent[AnswerT: Answer](ABC):
         )
 
     @staticmethod
-    def _stopped(reason: str, usage: Usage) -> StageResult:
-        return StageResult(outcome=StageOutcome.BLOCKED, summary=reason, usage=usage)
+    def _stopped(reason: str, usage: Usage, calls: list[ModelCall]) -> StageResult:
+        return StageResult(
+            outcome=StageOutcome.BLOCKED,
+            summary=reason,
+            usage=usage,
+            calls=tuple(calls),
+        )

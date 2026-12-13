@@ -18,6 +18,9 @@ REPAIRING_STAGES = frozenset((Stage.CHECKING, Stage.REVIEWING))
 CHANGING_STAGES = REPAIRING_STAGES | {Stage.DELIVERING}
 
 # The policies this code can resume; a run of any other policy is not touched.
+# Prices are quoted per million tokens.
+TOKENS_PER_PRICE_UNIT = 1_000_000
+
 SUPPORTED_POLICY_VERSIONS = frozenset({"m2"})
 
 MAX_DIFF_CHARS = 200_000

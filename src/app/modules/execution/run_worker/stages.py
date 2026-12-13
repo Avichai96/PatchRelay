@@ -31,7 +31,7 @@ from app.modules.execution.domain.selection import (
     ModelPlan,
     ModelSelection,
 )
-from app.modules.execution.domain.snapshot import CheckResult, RunSnapshot
+from app.modules.execution.domain.snapshot import Budget, CheckResult, RunSnapshot
 from app.modules.execution.domain.types import (
     CheckStatus,
     OperationKind,
@@ -129,9 +129,17 @@ class StageExecutor:
         except ProviderUnavailableError as error:
             # Retrying cannot install or configure a provider.
             return self._blocked(str(error))
-        if job.advisor is None:
-            return result
-        return result.model_copy(update={"advisor_usage": job.advisor.usage})
+        return self._account(result, job.advisor)
+
+    def _account(self, result: StageResult, advisor: Advisor | None) -> StageResult:
+        """Add the advisor's usage, and price every call of the stage."""
+        calls = (*result.calls, *(advisor.calls if advisor else ()))
+        update: dict[str, Any] = {
+            "calls": tuple(call.priced(self.providers.catalog) for call in calls)
+        }
+        if advisor is not None:
+            update["advisor_usage"] = advisor.usage
+        return result.model_copy(update=update)
 
     async def _plan(self, job: StageJob) -> StageResult:
         repository = job.profile.path
@@ -230,8 +238,24 @@ class StageExecutor:
     ) -> tuple[ModelProvider, ModelSelection]:
         """Return the adapter and selection of a stage; the pinned plan decides."""
         plan = job.snapshot.models or self._pin(job)[0]
-        selection = plan.stages[stage]
+        selection = self._rung(job.snapshot, plan, stage) or plan.stages[stage]
         return self.providers.get(selection.provider), selection
+
+    @staticmethod
+    def _rung(
+        snapshot: RunSnapshot, plan: ModelPlan, stage: Stage
+    ) -> ModelSelection | None:
+        """Return the ladder's model for this repair, or None for the stage's own.
+
+        Each repair the run spent moves one rung up; a round the owner asked for
+        spends none and starts again from the stage's own model.
+        """
+        spent = Budget().repairs_remaining - snapshot.budget.repairs_remaining
+        if stage is not Stage.IMPLEMENTING or not snapshot.feedback or spent < 1:
+            return None
+        if not plan.repair:
+            return None
+        return plan.repair[min(spent, len(plan.repair)) - 1]
 
     def _advisor(
         self, snapshot: RunSnapshot, profile: RepositoryProfile

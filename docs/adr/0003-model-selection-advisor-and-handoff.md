@@ -98,6 +98,23 @@ outcome). Phase 1 is deterministic: stage routing, an escalation ladder on faile
 checks, and cheap models for commit text and log summaries. Phase 2, a learned router,
 waits for M5 evals and real data.
 
+**Built (phase 0).** Each provider turn, executor or advisor, is a `ModelCall` (role,
+selection with effort, tokens, cost) in the `calls` of the `stage.completed` event; the
+stage's outcome is on that event. The cost is `tokens x price` from the catalog, where
+`input_per_million` and `output_per_million` are optional per model. The bundled catalog
+has no prices, because none was verified: an owner who wants costs adds them in the
+models file, and a call without both prices has no cost, never a zero. `GET
+/runs/{id}/usage` adds the log up by role and model and says how many calls were left
+unpriced. A stage that raised an error never returned its calls, so they are not logged.
+
+**Built (phase 1, the ladder).** `ModelPlan.repair` lists the implementer's models for
+its 1st, 2nd... repair; the last one repeats. A repair is an implementer run that follows
+a failed check or requested changes and has spent a repair from the budget; a round the
+owner asked for spends none and starts again from the stage's own model. The ladder is
+pinned with the plan, so a resumed or handed-over run climbs the same rungs. Not built:
+cheap models for commit text and log summaries, since nothing in the system produces
+either with a model yet.
+
 ## Consequences
 
 CLI agents stay out of the core. They may return as an optional adapter that exports a
