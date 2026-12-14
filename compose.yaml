@@ -14,6 +14,11 @@ services:
     environment:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: "5432"
+      # The repository profiles the owner keeps on the host, read-only. Their
+      # `path` values are host paths; the API only needs the names and GitHub slugs.
+      RUN_WORKER_REPOSITORIES_FILE: /profiles/repositories.toml
+    volumes:
+      - ${PATCHRELAY_HOME:-${HOME}/.patchrelay}:/profiles:ro
     depends_on:
       postgres:
         condition: service_healthy
