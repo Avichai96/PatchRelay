@@ -7,6 +7,7 @@ import signal
 
 from app.client.git_client import GitClientError
 from app.client.postgres_client import postgres
+from app.core.startup.schema import SchemaGuard
 from app.modules.execution.domain.selection import ModelSelection
 from app.modules.execution.run_worker.catalog import CatalogLoader
 from app.modules.execution.run_worker.config import RunWorkerConfig
@@ -51,8 +52,9 @@ class WorkerProcess:
             self.config.worker_id,
             self.config.default_model,
         )
-        await self._sweep()
         try:
+            await SchemaGuard.require_current(postgres)
+            await self._sweep()
             while not self.worker.stopping.is_set():
                 if not await self._work():
                     await self._pause()
