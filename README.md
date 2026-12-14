@@ -124,8 +124,15 @@ A label can start a run too. Set `GITHUB_WEBHOOK_SECRET` and
 `GITHUB_TRIGGER_ACTORS=login1,login2` for the API, and point a GitHub `issues` webhook
 at `POST /webhooks/github` (JSON, the same secret). Adding the label
 `patchrelay:run` (`GITHUB_TRIGGER_LABEL`) queues the run. Nobody may trigger one until
-actors are listed. The API must be reachable by GitHub, which this repository does not
-set up; locally, sign a request yourself or use a tunnel.
+actors are listed.
+
+GitHub must reach the route, but the main API has no login, so never put a tunnel in
+front of it. `docker compose up --build --detach webhook` starts a second app
+(`src/app/webhook_main.py`) on `127.0.0.1:8001` that serves only `/health` and
+`POST /webhooks/github`. Point a tunnel at that port, for example
+`cloudflared tunnel --url http://127.0.0.1:8001` (no account; the URL changes on every
+start), and give GitHub `https://<tunnel>/webhooks/github`, content type
+`application/json`, the secret, and the `Issues` event only.
 
 ## Run
 

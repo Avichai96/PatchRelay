@@ -25,6 +25,27 @@ services:
       migrate:
         condition: service_completed_successfully
 
+  # Only the signed webhook route, for a tunnel to point at: the app above has no login.
+  webhook:
+    build: .
+    command: ["fastapi", "run", "src/app/webhook_main.py", "--host", "0.0.0.0", "--port", "8000"]
+    env_file:
+      - environment/local/local.config.env
+      - environment/local/local.secret.env
+    ports:
+      - "127.0.0.1:${WEBHOOK_PORT:-8001}:8000"
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      RUN_WORKER_REPOSITORIES_FILE: /profiles/repositories.toml
+    volumes:
+      - ${PATCHRELAY_HOME:-${HOME}/.patchrelay}:/profiles:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
   postgres:
     image: postgres:latest
     environment:
