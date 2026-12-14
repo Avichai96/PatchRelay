@@ -1,0 +1,9 @@
+id = "bugfix-discount"
+kind = "bugfix"
+title = "apply_discount returns the discount, not the new price"
+description = """
+`apply_discount(100, 20)` should return 80.0, the price after a 20 percent discount.
+"""
+protected_paths = ["AGENTS.md"]
+max_files_changed = 4
+require_tests = true

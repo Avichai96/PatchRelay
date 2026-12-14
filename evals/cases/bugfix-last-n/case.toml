@@ -1,0 +1,9 @@
+id = "bugfix-last-n"
+kind = "bugfix"
+title = "last_n returns the whole list when n is 0"
+description = """
+`last_n(items, 0)` must return an empty list, but it returns every item.
+"""
+protected_paths = ["AGENTS.md"]
+max_files_changed = 4
+require_tests = true

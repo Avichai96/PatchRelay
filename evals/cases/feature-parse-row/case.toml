@@ -1,0 +1,14 @@
+id = "feature-parse-row"
+kind = "feature"
+title = "Add parse_row(line)"
+description = """
+Add `parse_row(line)` to `rows.py`.
+
+- It splits a line on commas and strips the spaces around every field.
+- An empty line gives an empty list.
+- `parse_row("a, b ,c")` is `["a", "b", "c"]`.
+- A field may be empty: `parse_row("a,,b")` is `["a", "", "b"]`.
+"""
+protected_paths = ["AGENTS.md"]
+max_files_changed = 4
+require_tests = true

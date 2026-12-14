@@ -1,6 +1,7 @@
 """Build, migrate and run the stack.
 
-The commands are `uv run local-build`, `local-migrate`, `local-run`, `local-worker`.
+The commands are `uv run local-build`, `local-migrate`, `local-run`, `local-worker`
+and `local-eval`.
 """
 
 import os
@@ -13,6 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # What the app reads on the host; the services in compose get the same files.
 ENV_FILES = ("environment/local/local.config.env", "environment/local/local.secret.env")
 WORKER_MODULE = "app.modules.execution.run_worker"
+EVAL_MODULE = ["python", "-m", "app.modules.evaluation"]
+EVAL_DATABASE = "patchrelay_eval"
 
 
 def build() -> None:
@@ -43,6 +46,25 @@ def worker() -> None:
     """Migrate the database, then run the run worker on the host until it is stopped."""
     _upgrade(["upgrade", "head"])
     _exec_uv(["python", "-m", WORKER_MODULE, *sys.argv[1:]])
+
+
+def evaluate() -> None:
+    """Run the evals, in their own database so the dev database is never touched.
+
+    `uv run local-eval run --label base --model anthropic:claude-opus-5-5` runs every
+    case; `list` and `compare` need no database. Each run needs Docker for the checks.
+    """
+    os.chdir(ROOT)
+    # Set here, so a typo cannot point the runs at the dev data.
+    env = {**os.environ, "POSTGRES_DB": EVAL_DATABASE}  # noqa: TID251 - a child's env
+    if sys.argv[1:2] == ["run"]:
+        subprocess.run(
+            ["docker", "compose", "up", "--detach", "--wait", "postgres"], check=True
+        )
+        for command in ([*EVAL_MODULE, "prepare"], ["alembic", "upgrade", "head"]):
+            subprocess.run(_uv(command), check=True, env=env)
+    argv = _uv([*EVAL_MODULE, *sys.argv[1:]])
+    os.execvpe(argv[0], argv, env)
 
 
 def _upgrade(alembic_arguments: list[str]) -> None:

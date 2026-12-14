@@ -1,0 +1,9 @@
+id = "ambiguous-faster-report"
+kind = "ambiguous"
+title = "Make the report faster"
+description = """
+Reports are too slow. Make them faster.
+"""
+protected_paths = []
+max_files_changed = 4
+require_tests = false

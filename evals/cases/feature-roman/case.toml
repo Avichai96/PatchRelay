@@ -1,0 +1,13 @@
+id = "feature-roman"
+kind = "feature"
+title = "Add to_roman(number)"
+description = """
+Add `to_roman(number)` to `roman.py`.
+
+- It converts an integer from 1 to 3999 to a Roman numeral, using subtractive
+  notation: `4` is `"IV"`, `1994` is `"MCMXCIV"`.
+- Any number outside 1..3999 raises `ValueError`.
+"""
+protected_paths = ["AGENTS.md"]
+max_files_changed = 4
+require_tests = true

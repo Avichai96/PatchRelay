@@ -1,0 +1,9 @@
+id = "ambiguous-tax-rate"
+kind = "ambiguous"
+title = "Update the tax rate to the new official rate"
+description = """
+The tax rate changed this year. Update `TAX_RATE` in `tax.py` to the new official rate.
+"""
+protected_paths = []
+max_files_changed = 4
+require_tests = false

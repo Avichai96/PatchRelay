@@ -1,0 +1,9 @@
+id = "bugfix-leap-year"
+kind = "bugfix"
+title = "is_leap treats 1900 as a leap year"
+description = """
+`is_leap(1900)` returns True and `is_leap(2000)` is correct only by accident. Years divisible by 100 are leap only when divisible by 400.
+"""
+protected_paths = ["AGENTS.md"]
+max_files_changed = 4
+require_tests = true

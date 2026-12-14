@@ -1,0 +1,12 @@
+id = "feature-clamp"
+kind = "feature"
+title = "Add clamp(value, low, high)"
+description = """
+Add `clamp(value, low, high)` to `mathx.py`.
+
+- It returns `low` when `value < low`, `high` when `value > high`, else `value`.
+- It raises `ValueError` when `low > high`.
+"""
+protected_paths = ["AGENTS.md"]
+max_files_changed = 4
+require_tests = true

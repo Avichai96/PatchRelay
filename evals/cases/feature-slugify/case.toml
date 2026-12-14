@@ -1,0 +1,14 @@
+id = "feature-slugify"
+kind = "feature"
+title = "Add slugify(text)"
+description = """
+Add `slugify(text)` to `strings.py`.
+
+- Lower-case the text.
+- Replace every run of characters that are not letters or digits with one `-`.
+- Remove a leading or trailing `-`.
+- `slugify("Hello,  World!")` is `"hello-world"`.
+"""
+protected_paths = ["AGENTS.md"]
+max_files_changed = 4
+require_tests = true

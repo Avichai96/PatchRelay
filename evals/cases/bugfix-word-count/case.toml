@@ -1,0 +1,9 @@
+id = "bugfix-word-count"
+kind = "bugfix"
+title = "word_count counts empty words between repeated spaces"
+description = """
+`word_count('a  b')` returns 3 instead of 2, and `word_count('')` returns 1 instead of 0.
+"""
+protected_paths = ["AGENTS.md"]
+max_files_changed = 4
+require_tests = true

@@ -1,0 +1,14 @@
+id = "feature-stack"
+kind = "feature"
+title = "Add a Stack class"
+description = """
+Add a `Stack` class to `stack.py`.
+
+- `push(item)` adds an item; `pop()` removes and returns the last one.
+- `peek()` returns the last item without removing it.
+- `pop()` and `peek()` raise `IndexError` on an empty stack.
+- `len(stack)` is the number of items.
+"""
+protected_paths = ["AGENTS.md"]
+max_files_changed = 4
+require_tests = true
