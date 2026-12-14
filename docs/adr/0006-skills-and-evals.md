@@ -80,6 +80,8 @@ harness; they say nothing about any model.
 - The first real passes were saturated: `claude-opus-5-5@high` passed all 11 starting
   cases and all 6 harder ones on one try. A perfect score cannot show a skill getting
   better; to see a signal, run a weaker model or add cases the strong model fails. A
-  small model (`claude-haiku-5-5@low`) failed one ambiguous case, and a one-paragraph
-  change to the planning skill flipped it, on one try each: the loop works, the
-  evidence is a single try.
+  small model (`claude-haiku-5-5@low`) failed one ambiguous case on one try, and a
+  one-paragraph change to the planning skill flipped it. Three tries per case on both
+  configurations then gave 51 of 51 each: the flip was noise. The comparison path works;
+  one try per case supports no conclusion, and neither model is discriminated by the
+  seventeen cases.

@@ -134,6 +134,25 @@ front of it. `docker compose up --build --detach webhook` starts a second app
 start), and give GitHub `https://<tunnel>/webhooks/github`, content type
 `application/json`, the secret, and the `Issues` event only.
 
+### GitHub App (instead of a personal token)
+
+A GitHub App gives short-lived tokens narrowed to one repository and to Contents write,
+Pull requests write and Issues read ([ADR 0007](docs/adr/0007-github-app-provider.md)).
+Create it under your account's Settings, Developer settings, GitHub Apps:
+
+1. Permissions: Contents *Read and write*, Pull requests *Read and write*, Issues
+   *Read-only* (Metadata read-only is added for you).
+2. Subscribe to the `Issues` event. Webhook URL `https://<tunnel>/webhooks/github`,
+   content type JSON, and a secret (the same `GITHUB_WEBHOOK_SECRET`).
+3. Generate a private key and keep the `.pem` outside the repository, for example
+   `~/.patchrelay/github-app.pem` with mode 600.
+4. Install the App on the repository, and note the App id and the installation id (the
+   number at the end of the installation's settings URL).
+5. In `environment/local/local.secret.env` set `GITHUB_APP_ID`,
+   `GITHUB_APP_PRIVATE_KEY_FILE` (the host path) and `GITHUB_APP_INSTALLATION_ID`. With
+   an App id and a key file set, `GITHUB_TOKEN` is ignored. Compose reads the key from
+   `~/.patchrelay` inside its containers as `/profiles/github-app.pem`.
+
 ## Skills and evals
 
 Each model role starts from a versioned skill file in

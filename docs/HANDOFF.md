@@ -159,18 +159,42 @@ Updated December 13, 2026.
     that the repository's own rules say to stop and ask about). The same model passed
     all six on one try (`evals/reports/hard-base.json`: 159,550 tokens, $0.88, 193 s), so
     the suite is still saturated for this model.
-  - **First skill comparison (December 14, 2026, real model, one try per case).** With
-    `anthropic:claude-haiku-5-5@low` the 17 cases gave 16 passed: it failed
-    `ambiguous-faster-report` by guessing what "faster" meant (`haiku-low`: 396,319
-    tokens, $0.054, 300 s). A copy of the skills with one paragraph added to
-    `planning.md` (stop with `blocked` when the task gives no target; label
-    `1@0bef194c00cb` -> `1@9f33e7b8562a`) gave 17 of 17 (`haiku-low-tuned`: 362,452 tokens,
-    $0.050, 264 s), and `local-eval compare` named that one case as the change. This is
-    one try per case, so one flipped case could be luck; `--repeat 3` would test it. The
-    tuned skills are not in the repository; the copy was in a scratch directory.
+  - **First skill comparison, and its correction (December 14, 2026, real model).** With
+    `anthropic:claude-haiku-5-5@low` one try per case gave 16 of 17: it failed
+    `ambiguous-faster-report` by guessing (`haiku-low`, $0.054). A copy of the skills with
+    one paragraph added to `planning.md` (stop with `blocked` when the task gives no
+    target; label `1@0bef194c00cb` -> `1@9f33e7b8562a`) gave 17 of 17, and `local-eval
+    compare` named that case. **That flip was noise.** Three tries per case on both
+    configurations gave 51 of 51 each (`haiku-low-x3`: 1,131,336 tokens, $0.155, 860 s;
+    `haiku-low-tuned-x3`: 1,111,021 tokens, $0.152, 790 s), so the original skills did not
+    fail that case in three more tries and the paragraph changed nothing measurable. This
+    proves the compare path works and that one try per case supports no conclusion; it
+    does not show a skill improving. Neither `claude-opus-5-5@high` nor
+    `claude-haiku-5-5@low` is discriminated by the 17 cases; a harder suite or a still
+    weaker model is needed. The tuned skills are not in the repository; the copy was in a
+    scratch directory.
   - Not built: review evals (no review-only run mode exists; a workflow change needs its
-    own decision), a second pass with a changed skill (the compare path is tested with
-    fakes and unit tests only), repeats for noise.
+    own decision).
+- GitHub App provider is built, verified against mocks only, and **not committed**
+  (December 14, 2026; [ADR 0007](adr/0007-github-app-provider.md)):
+  - `AppTokenProvider` (`github_client/token.py`) signs an RS256 JWT (valid 9 minutes),
+    finds the installation (or uses `GITHUB_APP_INSTALLATION_ID`), and mints an
+    installation token narrowed to one repository and `contents: write`,
+    `pull_requests: write`, `issues: read`. Tokens are cached in memory until five
+    minutes before expiry and never stored; the key is read from
+    `GITHUB_APP_PRIVATE_KEY_FILE` on each mint and never appears in an error.
+    `GITHUB_APP_ID` plus the key file select the App and make `GITHUB_TOKEN` ignored.
+    `GitHubHttp` (`github_client/http.py`) now sends every request and maps statuses.
+  - The webhook ignores a delivery whose installation is not `GITHUB_APP_INSTALLATION_ID`
+    (or has none) when that is set.
+  - New dependency: `pyjwt[crypto]` (with `cryptography`) in `pyproject.toml` and `uv.lock`.
+  - Compose gives the API and webhook containers `GITHUB_APP_PRIVATE_KEY_FILE:
+    /profiles/github-app.pem`, i.e. `~/.patchrelay/github-app.pem` on the host.
+  - **No real GitHub App was used.** Tests: `tests/unit/test_github_app.py` (16),
+    `tests/integration/test_webhook.py` (one new test). `uv run pytest`: 337 passed in
+    300 s; format and `mypy --strict` clean.
+  - Not built: the repository id check, per-stage permission narrowing, and a cache
+    shared between processes.
 - Finding, fixed: the implementing stage got `rate_limit_exceeded` (429) twice and
   succeeded on its third and last attempt, because a rate limit spent a stage attempt.
   The OpenAI adapter now waits as `Retry-After` asks (else 1, 2, 4... seconds) and tries
@@ -338,12 +362,15 @@ the interrupted stage as attempt 2. A stream of a run awaiting approval stays op
 ## M4 next action and exercise
 
 Next: the owner reviews and merges PR #4 and PR #6 by hand (PR #2 is merged), then
-`git pull` in the test repository. Commit M5 when the owner asks. Then, by the owner's
+`git pull` in the test repository. Commit the GitHub App work when the owner asks. To use it, the owner creates the App
+(README, "GitHub App"), installs it on `Avichai96/test-code-factory`, and sets
+`GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY_FILE` and `GITHUB_APP_INSTALLATION_ID`; then one
+run proves it. Then, by the owner's
 choice: harder eval cases and a second pass with a changed skill (the M5 exercise:
 `cp -r src/app/modules/execution/agents/skills /tmp/skills-b`, edit one file, `uv run
 local-eval run --label tuned --model <model> --skills /tmp/skills-b`, then `uv run
-local-eval compare evals/reports/base.json evals/reports/tuned.json`), the GitHub App
-provider, a named tunnel for the receiver, Gemini, Bedrock and the Git-bundle handoff.
+local-eval compare evals/reports/base.json evals/reports/tuned.json`; note that one try
+per case cannot show an effect, use `--repeat 3`), a named tunnel for the receiver, Gemini, Bedrock and the Git-bundle handoff.
 The six runs waiting for approval from earlier sessions are still waiting.
 
 Exercise (about ten minutes, no GitHub needed). Run
