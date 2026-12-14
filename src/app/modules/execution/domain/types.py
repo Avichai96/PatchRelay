@@ -102,7 +102,11 @@ class CallRole(StrEnum):
 
 
 class OperationKind(StrEnum):
-    """The external effects a run's ledger records; each leaves a Git object."""
+    """The external effects a run's ledger records; each leaves a Git object.
+
+    Every ref is resolved as a Git revision when a run resumes, so a pull request,
+    which is not one, is kept out of the ledger.
+    """
 
     BRANCH = "branch"
     COMMIT = "commit"

@@ -17,6 +17,7 @@ from uuid import uuid4
 
 from app.client.docker_client import DockerClient
 from app.client.git_client import GitClient, GitClientError
+from app.client.github_client import GitHubClient
 from app.modules.execution.agents import (
     Advisor,
     ImplementerAgent,
@@ -48,6 +49,7 @@ from app.modules.execution.run_worker.constants import (
     STEP_TRAILER,
 )
 from app.modules.execution.run_worker.profiles import ProfileError, ProfileStore
+from app.modules.execution.run_worker.publisher import Publisher
 from app.modules.execution.run_worker.registry import (
     ProviderRegistry,
     ProviderUnavailableError,
@@ -100,7 +102,7 @@ class StageExecutor:
     stops before recording it.
     """
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - each client is injected, so tests swap it
         self,
         providers: ProviderRegistry,
         profiles: ProfileStore,
@@ -108,12 +110,14 @@ class StageExecutor:
         *,
         git: GitClient | None = None,
         docker: DockerClient | None = None,
+        github: GitHubClient | None = None,
     ) -> None:
         self.providers = providers
         self.profiles = profiles
         self.worktree_root = worktree_root
         self.git = git or GitClient()
         self.docker = docker or DockerClient()
+        self.publisher = Publisher(self.git, github or GitHubClient())
 
     async def sweep(self, older_than_seconds: float) -> int:
         """Remove worktrees a killed worker left behind; return how many.
@@ -451,6 +455,16 @@ class StageExecutor:
                 outcome=StageOutcome.CHANGES_NEEDED,
                 summary="the branch moved after the approval",
                 head_sha=current,
+            )
+        issue = job.snapshot.task.issue
+        # A local task ends here, with the branch; only an issue is published.
+        if issue is not None and job.profile.github == issue.repository:
+            return await self.publisher.publish(
+                job.snapshot,
+                repository=repository,
+                github=issue.repository,
+                base=job.profile.base_branch,
+                head_sha=approved,
             )
         return StageResult(
             outcome=StageOutcome.PASSED,

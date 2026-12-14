@@ -14,3 +14,10 @@ class GitHubNotFoundError(GitHubClientError):
 
 class GitHubAuthError(GitHubClientError):
     """Raised when GitHub refuses the credentials or the token lacks a permission."""
+
+
+class GitHubRejectedError(GitHubClientError):
+    """Raised when GitHub understood a request and refused it, a 422.
+
+    Opening a draft pull request answers so where drafts are not allowed.
+    """

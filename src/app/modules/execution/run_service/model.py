@@ -8,6 +8,8 @@ from sqlalchemy import DateTime, Index, String, Text, func, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field, SQLModel
 
+from app.modules.execution.run_service.constants import TERMINAL_STATUSES
+
 
 class Run(SQLModel, table=True):
     """A row in the runs table, which is also the work queue and the lease.
@@ -16,13 +18,29 @@ class Run(SQLModel, table=True):
     """
 
     __tablename__ = "runs"
-    __table_args__ = (Index("ix_runs_status_created_at", "status", "created_at"),)
+    __table_args__ = (
+        Index("ix_runs_status_created_at", "status", "created_at"),
+        # One run at a time per issue; a finished run frees it. The database holds
+        # the rule, so two requests cannot both pass a check and both insert.
+        Index(
+            "uq_runs_active_issue",
+            "issue_key",
+            unique=True,
+            postgresql_where=text(
+                "issue_key IS NOT NULL AND status NOT IN ("
+                + ", ".join(f"'{status}'" for status in TERMINAL_STATUSES)
+                + ")"
+            ),
+        ),
+    )
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     task_id: UUID = Field(foreign_key="tasks.id", index=True)
     status: str = Field(sa_type=String(32))
     stage: str | None = Field(default=None, sa_type=String(32))
     snapshot: dict[str, Any] = Field(sa_type=JSONB)
+    # owner/name#number of the issue this run works on, null for a local task.
+    issue_key: str | None = Field(default=None, sa_type=String(220))
     # The seq of the newest event; incremented under the row lock, so it has no gaps.
     last_event_seq: int = 0
     lease_owner: str | None = Field(default=None, sa_type=String(255))

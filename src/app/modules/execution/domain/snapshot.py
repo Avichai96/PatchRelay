@@ -128,6 +128,7 @@ class RunResult(FrozenModel):
 
     summary: str
     provider: str
+    pull_request_url: str | None = None
 
 
 class RunSnapshot(FrozenModel):

@@ -7,6 +7,7 @@ from functools import partial
 
 from app.client.docker_client import DockerClientError
 from app.client.git_client import GitClientError
+from app.client.github_client import GitHubClientError
 from app.client.postgres_client import PostgresClient, PostgresClientError
 from app.modules.execution.domain.events import NewEvent, Transition
 from app.modules.execution.domain.provider import ProviderError
@@ -150,6 +151,7 @@ class RunWorker:
         except (
             ProviderError,
             GitClientError,
+            GitHubClientError,
             DockerClientError,
             InvalidTransitionError,
         ) as error:

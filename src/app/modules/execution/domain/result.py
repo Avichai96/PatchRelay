@@ -7,6 +7,7 @@ from app.modules.execution.domain.calls import ModelCall
 from app.modules.execution.domain.provider import Usage
 from app.modules.execution.domain.selection import ModelPlan
 from app.modules.execution.domain.snapshot import CheckResult, Finding
+from app.modules.execution.domain.source import PullRequest
 from app.modules.execution.domain.types import StageOutcome
 
 
@@ -27,6 +28,8 @@ class StageResult(FrozenModel):
     checks: tuple[CheckResult, ...] | None = None
     findings: tuple[Finding, ...] | None = None
     feedback: str = ""
+    # The draft pull request delivering opened or found.
+    pull_request: PullRequest | None = None
     diff: str = ""
     # The models resolved by planning, and who ran this stage.
     models: ModelPlan | None = None

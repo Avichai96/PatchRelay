@@ -44,3 +44,12 @@ class Issue(FrozenModel):
     title: str
     body: str
     state: str
+
+
+class PullRequest(FrozenModel):
+    """A pull request as GitHub reports it."""
+
+    number: int = Field(gt=0)
+    url: str
+    draft: bool
+    state: str

@@ -15,7 +15,10 @@ from app.modules.execution.domain.constants import EVENT_SCHEMA_VERSION
 from app.modules.execution.domain.events import NewEvent, Transition
 from app.modules.execution.domain.handoff import HandoffState
 from app.modules.execution.domain.types import RunStatus
-from app.modules.execution.run_service.constants import EVENT_BATCH_SIZE
+from app.modules.execution.run_service.constants import (
+    EVENT_BATCH_SIZE,
+    TERMINAL_STATUSES,
+)
 from app.modules.execution.run_service.model import Run, RunApproval, RunEvent
 from app.modules.execution.run_service.schema import Lease
 from app.modules.execution.run_service.types import RunId
@@ -44,6 +47,14 @@ class RunRepository:
         self.session.add(run)
         await self.session.flush()
         await self.append(run.id, transition.events, last_seq=run.last_event_seq)
+
+    async def active_for_issue(self, issue_key: str) -> Run | None:
+        """Return the run working on an issue now, if there is one."""
+        statement = select(Run).where(
+            col(Run.issue_key) == issue_key,
+            col(Run.status).notin_(TERMINAL_STATUSES),
+        )
+        return (await self.session.exec(statement)).first()
 
     async def lock(self, run_id: RunId) -> Run | None:
         statement = select(Run).where(col(Run.id) == run_id).with_for_update()

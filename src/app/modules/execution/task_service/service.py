@@ -2,7 +2,8 @@
 
 import hashlib
 import json
-from uuid import uuid4
+from collections.abc import Callable
+from uuid import UUID, uuid4
 
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
@@ -14,6 +15,8 @@ from app.modules.execution.domain.workflow import Workflow
 from app.modules.execution.run_service.model import Run
 from app.modules.execution.run_service.repository import RunRepository
 from app.modules.execution.task_service.exceptions import (
+    IssueBusyError,
+    TaskError,
     TaskKeyReusedError,
     TaskUnavailableError,
 )
@@ -62,15 +65,35 @@ class TaskService:
             raise TaskUnavailableError from error
 
     async def import_issue(
-        self, data: IssueImport, importer: IssueImporter
+        self,
+        data: IssueImport,
+        importer: IssueImporter,
+        before_commit: Callable[[UUID], None] | None = None,
     ) -> TaskAccepted:
-        """Queue a task for a GitHub issue of a registered repository."""
+        """Queue a task for a GitHub issue of a registered repository.
+
+        before_commit, given the new run's id, adds rows that must commit with it.
+        """
         task, issue = await importer.fetch(data.url)
         task = task.model_copy(update={"models": data.models})
+        key = f"{issue.repository}#{issue.number}"
         try:
-            return await self._create(task, None, "", issue)
+            if (active := await self.runs.active_for_issue(key)) is not None:
+                raise IssueBusyError(active.id)
+            return await self._create(task, None, "", issue, before_commit)
+        except IntegrityError as error:
+            # Another request got in between the check and the insert.
+            await self.session.rollback()
+            raise await self._busy(key) from error
         except (SQLAlchemyError, OSError) as error:
             raise TaskUnavailableError from error
+
+    async def _busy(self, key: str) -> TaskError:
+        try:
+            active = await self.runs.active_for_issue(key)
+        except (SQLAlchemyError, OSError) as error:
+            raise TaskUnavailableError from error
+        return TaskUnavailableError() if active is None else IssueBusyError(active.id)
 
     async def _lost_race(
         self, key: str, digest: str, error: IntegrityError
@@ -102,6 +125,7 @@ class TaskService:
         key: str | None,
         digest: str,
         issue: IssueRef | None = None,
+        before_commit: Callable[[UUID], None] | None = None,
     ) -> TaskAccepted:
         spec = TaskSpec(
             title=data.title,
@@ -129,8 +153,11 @@ class TaskService:
             status=snapshot.status,
             stage=snapshot.stage,
             snapshot=snapshot.model_dump(mode="json"),
+            issue_key=f"{issue.repository}#{issue.number}" if issue else None,
         )
         await self.runs.add(run, transition)
+        if before_commit is not None:
+            before_commit(run_id)
         await self.session.commit()
         return TaskAccepted(task_id=task.id, run_id=run_id, status=snapshot.status)
 

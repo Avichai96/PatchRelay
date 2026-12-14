@@ -69,7 +69,12 @@ class Stack:
         return process
 
     def worker(
-        self, name: str, *, delay: float = 0.3, lease: float = 2
+        self,
+        name: str,
+        *,
+        delay: float = 0.3,
+        lease: float = 2,
+        extra: dict[str, str] | None = None,
     ) -> subprocess.Popen:
         env = {
             "RUN_WORKER_ID": name,
@@ -80,6 +85,7 @@ class Stack:
             "RUN_WORKER_DEFAULT_MODEL": "fake:fake",
             "RUN_WORKER_REPOSITORIES_FILE": str(self.repository.profiles),
             "RUN_WORKER_WORKTREE_ROOT": str(self.repository.worktrees),
+            **(extra or {}),
         }
         return self.start(name, ["app.modules.execution.run_worker"], env)
 

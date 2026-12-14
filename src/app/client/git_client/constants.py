@@ -13,3 +13,6 @@ SAFE_OPTIONS = (
 NO_COMMIT = "0" * 40
 
 TIMEOUT_SECONDS = 60
+
+# Talking to a remote takes longer than a local command.
+PUSH_TIMEOUT_SECONDS = 120

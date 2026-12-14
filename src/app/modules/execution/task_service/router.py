@@ -15,6 +15,7 @@ from app.core.exceptions import (
 )
 from app.modules.execution.task_service.constants import IDEMPOTENCY_KEY_PATTERN
 from app.modules.execution.task_service.exceptions import (
+    IssueBusyError,
     IssueRejectedError,
     IssueUnavailableError,
     TaskKeyReusedError,
@@ -48,6 +49,8 @@ async def import_issue(
         return await service.import_issue(data, importer)
     except IssueRejectedError as error:
         raise UnprocessableContentError(str(error)) from error
+    except IssueBusyError as error:
+        raise ConflictError(str(error)) from error
     except IssueUnavailableError as error:
         raise BadGatewayError(str(error)) from error
     except TaskUnavailableError as error:

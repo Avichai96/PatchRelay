@@ -1,5 +1,7 @@
 """Errors raised by the task service; routes map each to an HTTP error."""
 
+from uuid import UUID
+
 
 class TaskError(Exception):
     """Base of the task service's errors, which carry no HTTP status.
@@ -35,3 +37,14 @@ class IssueRejectedError(TaskError):
 
 class IssueUnavailableError(TaskError):
     """Raised when GitHub cannot be reached or refuses the integration's token."""
+
+
+class IssueBusyError(TaskError):
+    """Raised when a run is already working on the issue.
+
+    The message names that run, so the caller can follow it instead.
+    """
+
+    def __init__(self, run_id: UUID) -> None:
+        self.run_id = run_id
+        super().__init__(f"Run {run_id} is already working on this issue")

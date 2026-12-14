@@ -268,6 +268,7 @@ class Workflow:
             "branch": result.branch,
             "base_sha": result.base_sha,
             "head_sha": result.head_sha,
+            "pull_request": result.pull_request.url if result.pull_request else None,
             "checks": result.checks,
             "findings": result.findings,
             "models": result.models,
@@ -314,6 +315,14 @@ class Workflow:
         )
 
     @staticmethod
+    def _target(snapshot: RunSnapshot) -> str:
+        """Name what approving does: keep a branch, or open a draft pull request."""
+        issue = snapshot.task.issue
+        if issue is None or snapshot.branch is None:
+            return snapshot.branch or ""
+        return f"{issue.repository}: {snapshot.branch}, as a draft pull request"
+
+    @staticmethod
     def _approval_request(
         snapshot: RunSnapshot, result: StageResult
     ) -> ApprovalRequest:
@@ -325,7 +334,7 @@ class Workflow:
         return ApprovalRequest(
             request_id=uuid5(snapshot.run_id, str(len(snapshot.completed_steps))),
             head_sha=snapshot.head_sha,
-            target=snapshot.branch,
+            target=Workflow._target(snapshot),
             diff=result.diff
             if len(result.diff) <= MAX_DIFF_CHARS
             else result.diff[:MAX_DIFF_CHARS] + TRUNCATED,
@@ -342,6 +351,7 @@ class Workflow:
             "advisor_usage": result.advisor_usage.model_dump(),
             "calls": [call.model_dump(mode="json") for call in result.calls],
             "head_sha": result.head_sha,
+            "pull_request": result.pull_request.url if result.pull_request else None,
             "checks": [
                 check.model_dump(mode="json", exclude={"output"})
                 for check in result.checks or ()
@@ -390,7 +400,11 @@ class Workflow:
             ),
             provider,
         )
-        final = RunResult(summary=result.summary, provider=author)
+        final = RunResult(
+            summary=result.summary,
+            provider=author,
+            pull_request_url=result.pull_request.url if result.pull_request else None,
+        )
         return self._transition(
             self._with(
                 snapshot,

@@ -1,10 +1,18 @@
 """Run git for a run: its branch, its disposable worktrees and its commits."""
 
 import asyncio
+import base64
 import logging
+import os
+from collections.abc import Mapping
 from pathlib import Path
 
-from app.client.git_client.constants import NO_COMMIT, SAFE_OPTIONS, TIMEOUT_SECONDS
+from app.client.git_client.constants import (
+    NO_COMMIT,
+    PUSH_TIMEOUT_SECONDS,
+    SAFE_OPTIONS,
+    TIMEOUT_SECONDS,
+)
 from app.client.git_client.exceptions import GitClientError
 
 logger = logging.getLogger(__name__)
@@ -114,6 +122,61 @@ class GitClient:
         except OSError as error:
             raise GitClientError("git diff could not run") from error
 
+    async def remote_head(
+        self, repository: Path, url: str, branch: str, token: str
+    ) -> str | None:
+        """Return the commit a branch is at on the remote, or None when it has none."""
+        try:
+            output = await self._run(
+                repository,
+                "ls-remote",
+                "--heads",
+                url,
+                f"refs/heads/{branch}",
+                env=self._credentials(token),
+                secrets=(token,),
+                seconds=PUSH_TIMEOUT_SECONDS,
+            )
+        except OSError as error:
+            raise GitClientError("git ls-remote could not run") from error
+        line = output.strip().splitlines()[:1]
+        return line[0].split()[0] if line else None
+
+    async def push(
+        self, repository: Path, url: str, sha: str, branch: str, token: str
+    ) -> None:
+        """Push one commit to a branch of the remote; never forced.
+
+        The token travels in the environment of this one process, as a header: not in
+        the arguments, the URL or any file of the repository.
+        """
+        try:
+            await self._run(
+                repository,
+                "push",
+                "--no-verify",
+                url,
+                f"{sha}:refs/heads/{branch}",
+                env=self._credentials(token),
+                secrets=(token,),
+                seconds=PUSH_TIMEOUT_SECONDS,
+            )
+        except OSError as error:
+            raise GitClientError("git push could not run") from error
+
+    @staticmethod
+    def _credentials(token: str) -> dict[str, str]:
+        basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+        return {
+            "GIT_TERMINAL_PROMPT": "0",
+            "GIT_CONFIG_COUNT": "2",
+            # No helper may answer with the owner's own credentials.
+            "GIT_CONFIG_KEY_0": "credential.helper",
+            "GIT_CONFIG_VALUE_0": "",
+            "GIT_CONFIG_KEY_1": "http.extraHeader",
+            "GIT_CONFIG_VALUE_1": f"Authorization: Basic {basic}",
+        }
+
     async def grep(self, worktree: Path, pattern: str) -> str:
         """Search tracked and new files for a regular expression."""
         try:
@@ -133,18 +196,26 @@ class GitClient:
             raise GitClientError("git grep could not run") from error
 
     async def _run(
-        self, directory: Path, *args: str, allowed: tuple[int, ...] = (0,)
+        self,
+        directory: Path,
+        *args: str,
+        allowed: tuple[int, ...] = (0,),
+        env: Mapping[str, str] | None = None,
+        secrets: tuple[str, ...] = (),
+        seconds: float = TIMEOUT_SECONDS,
     ) -> str:
         process = await asyncio.create_subprocess_exec(
             "git",
             *SAFE_OPTIONS,
             *args,
             cwd=directory,
+            # git needs PATH and the like, so the extras go on top of what we have.
+            env=None if env is None else {**os.environ, **env},  # noqa: TID251
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
         try:
-            async with asyncio.timeout(TIMEOUT_SECONDS):
+            async with asyncio.timeout(seconds):
                 stdout, stderr = await process.communicate()
         except TimeoutError as error:
             raise GitClientError(f"git {args[0]} timed out") from error
@@ -152,6 +223,8 @@ class GitClient:
             if process.returncode is None:
                 process.kill()
         if process.returncode not in allowed:
-            last = stderr.decode(errors="replace").strip().splitlines()[-1:]
-            raise GitClientError(f"git {args[0]} failed: {' '.join(last)}")
+            last = " ".join(stderr.decode(errors="replace").strip().splitlines()[-1:])
+            for secret in filter(None, secrets):
+                last = last.replace(secret, "***")
+            raise GitClientError(f"git {args[0]} failed: {last}")
         return stdout.decode(errors="replace")
