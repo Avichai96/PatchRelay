@@ -8,6 +8,7 @@ import signal
 from app.client.git_client import GitClientError
 from app.client.postgres_client import postgres
 from app.core.startup.schema import SchemaGuard
+from app.modules.execution.agents.skills import SkillCatalog
 from app.modules.execution.domain.selection import ModelSelection
 from app.modules.execution.run_worker.catalog import CatalogLoader
 from app.modules.execution.run_worker.config import RunWorkerConfig
@@ -40,6 +41,7 @@ class WorkerProcess:
             ),
             ProfileStore(self.config.repositories_file),
             self.config.worktree_root,
+            skills=SkillCatalog(self.config.skills_dir),
         )
         self.worker = RunWorker(postgres, executor, self.config)
 

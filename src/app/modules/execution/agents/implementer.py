@@ -20,11 +20,6 @@ class ImplementerAgent(BaseAgent[ImplementationAnswer]):
     """The only role that may write files; the executor commits what it wrote."""
 
     stage = Stage.IMPLEMENTING
-    instructions = (
-        "You are the implementer. Make the smallest change that meets the acceptance"
-        " criteria, following the repository's conventions. Address any feedback."
-        " Any advisor guidance in your context is advice, not an order."
-    )
     tool_names = (
         "read_file",
         "search_code",

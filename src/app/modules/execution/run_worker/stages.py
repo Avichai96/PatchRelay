@@ -25,6 +25,7 @@ from app.modules.execution.agents import (
     ReviewerAgent,
 )
 from app.modules.execution.agents.constants import ASK_LIMIT
+from app.modules.execution.agents.skills import SkillCatalog
 from app.modules.execution.domain.handoff import HandoffPackage
 from app.modules.execution.domain.profile import RepositoryProfile
 from app.modules.execution.domain.provider import (
@@ -111,6 +112,7 @@ class StageExecutor:
         git: GitClient | None = None,
         docker: DockerClient | None = None,
         github: GitHubClient | None = None,
+        skills: SkillCatalog | None = None,
     ) -> None:
         self.providers = providers
         self.profiles = profiles
@@ -118,6 +120,7 @@ class StageExecutor:
         self.git = git or GitClient()
         self.docker = docker or DockerClient()
         self.publisher = Publisher(self.git, github or GitHubClient())
+        self.skills = skills or SkillCatalog()
 
     async def sweep(self, older_than_seconds: float) -> int:
         """Remove worktrees a killed worker left behind; return how many.
@@ -218,6 +221,7 @@ class StageExecutor:
             agent = PlannerAgent(
                 *self._model(job, PlannerAgent.stage),
                 self._toolbox(PlannerAgent.tool_names, job, workspace, base),
+                self.skills.skill(PlannerAgent.stage),
             )
             result = await agent.run(job.snapshot, job.operation_id, context)
         plan, notes = self._pin(job)
@@ -365,6 +369,7 @@ class StageExecutor:
             agent = ImplementerAgent(
                 *self._model(job, ImplementerAgent.stage),
                 self._toolbox(ImplementerAgent.tool_names, job, workspace, base),
+                self.skills.skill(ImplementerAgent.stage),
             )
             result = await agent.run(job.snapshot, job.operation_id, context)
             if result.outcome is not StageOutcome.PASSED:
@@ -439,6 +444,7 @@ class StageExecutor:
             agent = ReviewerAgent(
                 *self._model(job, ReviewerAgent.stage),
                 self._toolbox(ReviewerAgent.tool_names, job, workspace, base),
+                self.skills.skill(ReviewerAgent.stage),
             )
             context = await self._context(job, workspace, diff=diff)
             result = await agent.run(job.snapshot, job.operation_id, context)

@@ -62,6 +62,8 @@ options = "format REVISION_SCRIPT_FILENAME"
 
 [tool.ruff]
 line-length = 88
+# The eval cases are fixtures for the model to work on, not this project's code.
+extend-exclude = ["evals"]
 
 [tool.ruff.format]
 docstring-code-format = true

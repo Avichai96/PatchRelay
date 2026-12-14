@@ -43,6 +43,10 @@ class RunWorkerConfig(EnvSettings):
     models_file: Path | None = Field(
         default=None, validation_alias="RUN_WORKER_MODELS_FILE"
     )
+    # A directory of <stage>.md skill files; the packaged skills when unset.
+    skills_dir: Path | None = Field(
+        default=None, validation_alias="RUN_WORKER_SKILLS_DIR"
+    )
     repositories_file: Path = Field(
         default=Path.home() / ".patchrelay" / "repositories.toml",
         validation_alias="RUN_WORKER_REPOSITORIES_FILE",

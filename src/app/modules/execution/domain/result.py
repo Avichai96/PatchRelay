@@ -34,5 +34,7 @@ class StageResult(FrozenModel):
     # The models resolved by planning, and who ran this stage.
     models: ModelPlan | None = None
     provider: str = "local"
+    # The label of the skill (`<version>@<digest>`) the executor followed.
+    skill: str | None = None
     # The Conventional Commits type of the implementer's change.
     commit_type: str = "chore"

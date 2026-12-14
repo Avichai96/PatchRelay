@@ -276,6 +276,11 @@ class Workflow:
         changes: dict[str, Any] = {
             key: value for key, value in learned.items() if value is not None
         }
+        if result.skill is not None:
+            changes["skill_versions"] = {
+                **snapshot.skill_versions,
+                stage.value: result.skill,
+            }
         if stage is Stage.IMPLEMENTING:
             changes["feedback"] = ""
         if stage is Stage.REVIEWING and result.outcome is StageOutcome.PASSED:

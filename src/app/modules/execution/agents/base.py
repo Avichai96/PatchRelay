@@ -6,6 +6,7 @@ from typing import ClassVar, Literal
 from pydantic import Field, ValidationError
 
 from app.modules.execution.agents.constants import FINISH, SHARED_INSTRUCTIONS
+from app.modules.execution.agents.skills import Skill
 from app.modules.execution.domain.calls import ModelCall
 from app.modules.execution.domain.provider import (
     ModelProvider,
@@ -39,13 +40,16 @@ class BaseAgent[AnswerT: Answer](ABC):
     """
 
     stage: ClassVar[Stage]
-    instructions: ClassVar[str]
     tool_names: ClassVar[tuple[str, ...]]
     answer_model: type[AnswerT]
     max_turns: ClassVar[int] = 40
 
     def __init__(
-        self, provider: ModelProvider, selection: ModelSelection, toolbox: Toolbox
+        self,
+        provider: ModelProvider,
+        selection: ModelSelection,
+        toolbox: Toolbox,
+        skill: Skill,
     ) -> None:
         # The box is built from tool_names, so a role cannot gain a tool.
         if not set(toolbox.tools) <= set(self.tool_names):
@@ -53,6 +57,7 @@ class BaseAgent[AnswerT: Answer](ABC):
         self.provider = provider
         self.selection = selection
         self.toolbox = toolbox
+        self.skill = skill
 
     async def run(
         self, snapshot: RunSnapshot, operation_id: str, context: str
@@ -61,7 +66,7 @@ class BaseAgent[AnswerT: Answer](ABC):
             operation_id=operation_id,
             stage=self.stage,
             selection=self.selection,
-            instructions=f"{self.instructions}\n\n{SHARED_INSTRUCTIONS}",
+            instructions=f"{self.skill.text}\n\n{SHARED_INSTRUCTIONS}",
             context=context,
             tools=(*self.toolbox.definitions(), self._finish_definition()),
         )
@@ -92,6 +97,7 @@ class BaseAgent[AnswerT: Answer](ABC):
                         return self.to_result(answer, usage).model_copy(
                             update={
                                 "provider": self.selection.label(),
+                                "skill": self.skill.label(),
                                 "calls": tuple(calls),
                             }
                         )

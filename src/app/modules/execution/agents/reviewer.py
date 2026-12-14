@@ -22,11 +22,6 @@ class ReviewerAgent(BaseAgent[ReviewAnswer]):
     """
 
     stage = Stage.REVIEWING
-    instructions = (
-        "You are an independent reviewer. Check the diff against the acceptance"
-        " criteria, likely regressions and the repository's conventions. Mark a"
-        " finding blocking only if the change must not be approved as it is."
-    )
     tool_names = ("read_file", "search_code", "get_diff")
     answer_model = ReviewAnswer
 
