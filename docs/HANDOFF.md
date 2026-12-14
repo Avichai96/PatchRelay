@@ -108,10 +108,34 @@ Updated December 13, 2026.
     `alembic_version` with the newest revision in `migrations/`; the API lifespan and the
     worker refuse to start with `SchemaOutOfDateError` naming both revisions and
     `uv run local-migrate`. No migrations directory: a warning, no check. Tests:
-    `tests/integration/test_schema_guard.py` (4). `uv run pytest`: 244 passed in 269 s;
+    `tests/integration/test_schema_guard.py` (4). `uv run pytest`: 244 passed in 269 s at that point;
     format and `mypy --strict` clean.
-  - Not built: a public receiver for the webhook (it was tested with signed local
-    requests), the GitHub App provider, installation and repository id checks.
+  - **Public receiver and first real webhook run (December 14, 2026).** The main API
+    has no login, so a tunnel must never point at it. `src/app/webhook_main.py` is a
+    second app that serves only `/health` and `POST /webhooks/github`; `compose.yaml`
+    has it as the `webhook` service on `127.0.0.1:${WEBHOOK_PORT:-8001}`
+    (`docker compose up --build --detach webhook`). `cloudflared tunnel --url
+    http://127.0.0.1:8001` (installed with Homebrew, quick tunnel, no account) gave a
+    temporary URL; the owner added a GitHub webhook on `Avichai96/test-code-factory`
+    (`Issues` event, JSON, the secret from `local.secret.env`, which now holds
+    `GITHUB_WEBHOOK_SECRET` and `GITHUB_TRIGGER_ACTORS=Avichai96`). Deliveries seen in
+    `webhook_deliveries`: `ping`, `opened` and `status_changed` ignored with a reason,
+    and the `labeled` event for issue #5 answered 202 and queued run
+    `6a241880-45e2-425c-890e-4898aa490240` (task `e0a70714-0fc9-4dd6-9907-91f62e211f0b`).
+    The model added GET `/text/upper` (commit `c431f41`, three tests, `tests` check
+    passed, 11 passed, no findings; again an unrequested `max_length=10_000`). The owner
+    approved it; the worker opened draft PR #6
+    (https://github.com/Avichai96/test-code-factory/pull/6) and the run is `completed`.
+    The error handlers moved to `core/startup/errors.py` so both apps share them.
+    The quick tunnel's URL changes on every restart and dies when the Mac sleeps; then
+    the GitHub webhook must be given the new URL. Not checked by me: the PR body on
+    GitHub; a redelivery of a real delivery from GitHub's "Recent Deliveries".
+  - Test isolation: the integration harness strips `GITHUB_TOKEN`,
+    `GITHUB_WEBHOOK_SECRET`, `GITHUB_TRIGGER_ACTORS` and `GITHUB_TRIGGER_LABEL` from the
+    environment of the processes it starts (a real secret in the env file had broken
+    `test_without_a_secret_every_delivery_is_refused`).
+  - Not built: the GitHub App provider, installation and repository id checks, a
+    stable (named) tunnel or deployment of the receiver.
 - Finding, fixed: the implementing stage got `rate_limit_exceeded` (429) twice and
   succeeded on its third and last attempt, because a rate limit spent a stage attempt.
   The OpenAI adapter now waits as `Retry-After` asks (else 1, 2, 4... seconds) and tries
@@ -124,8 +148,9 @@ Updated December 13, 2026.
 - Verification, from the repository root with
   `UV_ENV_FILE="environment/local/local.config.env environment/local/local.secret.env"`
   and Postgres up (`docker compose up --detach --wait postgres`):
-  `uv run format` passed, `uv run --with mypy mypy --strict src migrations` passed, `uv run pytest` gave 240 passed in 271 s (December 13, 2026, with the M4 work
-  in the tree, `uv run --with mypy mypy --strict src migrations`: 143 files clean).
+  `uv run format` passed, `uv run --with mypy mypy --strict src migrations` passed, `uv run pytest` gave 250 passed in 279 s (December 14, 2026, on the tree
+  with the schema guard, the receiver and the test isolation; `mypy --strict`: 147 files
+  clean). It was 240 passed in 271 s on December 13 with the M4 work.
   Before M4 it was 218 passed. Three tests failed once each under machine load in an
   earlier run and passed alone; the cause is not found.
 
@@ -277,11 +302,10 @@ the interrupted stage as attempt 2. A stream of a run awaiting approval stays op
 
 ## M4 next action and exercise
 
-Next: the owner reviews and merges PR #4 by hand (PR #2 is merged), then `git pull` in
-the test repository. Then, by the owner's choice: a public receiver for the webhook (the one
-path still untested against real GitHub), the GitHub App provider, a startup schema
-guard, Gemini, Bedrock, the Git-bundle handoff and M5 evals. The six runs waiting for
-approval from earlier sessions are still waiting.
+Next: the owner reviews and merges PR #4 and PR #6 by hand (PR #2 is merged), then
+`git pull` in the test repository. Then, by the owner's choice: the GitHub App provider,
+a named tunnel or deployment for the receiver, Gemini, Bedrock, the Git-bundle handoff
+and M5 evals. The six runs waiting for approval from earlier sessions are still waiting.
 
 Exercise (about ten minutes, no GitHub needed). Run
 `uv run pytest tests/unit/test_publisher.py -q`, then open
