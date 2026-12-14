@@ -1,19 +1,21 @@
 """GitHub's REST API with httpx, authorised per repository by a TokenProvider."""
 
-from http import HTTPStatus
 from typing import Any
 
 import httpx
 
 from app.client.github_client.config import GitHubConfig
-from app.client.github_client.constants import API_VERSION, MAX_BODY_CHARS, MEDIA_TYPE
+from app.client.github_client.constants import MAX_BODY_CHARS
 from app.client.github_client.exceptions import (
-    GitHubAuthError,
     GitHubClientError,
     GitHubNotFoundError,
-    GitHubRejectedError,
 )
-from app.client.github_client.token import StaticTokenProvider, TokenProvider
+from app.client.github_client.http import GitHubHttp
+from app.client.github_client.token import (
+    AppTokenProvider,
+    StaticTokenProvider,
+    TokenProvider,
+)
 from app.modules.execution.domain.source import Issue, IssueRef, PullRequest
 
 
@@ -28,8 +30,16 @@ class GitHubClient:
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self.config = config or GitHubConfig()
-        self.tokens = tokens or StaticTokenProvider(self.config.token)
-        self.transport = transport
+        self.http = GitHubHttp(self.config, transport)
+        self.tokens = tokens or self._default_tokens(transport)
+
+    def _default_tokens(
+        self, transport: httpx.AsyncBaseTransport | None
+    ) -> TokenProvider:
+        """Return the App's tokens when an App is configured, else the static one."""
+        if self.config.uses_app:
+            return AppTokenProvider(self.config, transport=transport)
+        return StaticTokenProvider(self.config.token)
 
     async def issue(self, ref: IssueRef) -> Issue:
         """Read one issue; a pull request's number is refused, since it is not one."""
@@ -132,29 +142,4 @@ class GitHubClient:
         body: dict[str, Any] | None = None,
     ) -> object:
         token = await self.tokens.token(repository)
-        headers = {
-            "Authorization": f"Bearer {token}",
-            "Accept": MEDIA_TYPE,
-            "X-GitHub-Api-Version": API_VERSION,
-        }
-        try:
-            async with httpx.AsyncClient(
-                base_url=self.config.api_url,
-                timeout=self.config.timeout_seconds,
-                transport=self.transport,
-            ) as http:
-                response = await http.request(
-                    method, path, headers=headers, params=params, json=body
-                )
-            payload = response.json() if response.content else {}
-        except (httpx.HTTPError, ValueError) as error:
-            raise GitHubClientError("GitHub could not be reached") from error
-        if response.status_code == HTTPStatus.NOT_FOUND:
-            raise GitHubNotFoundError(f"GitHub answered {response.status_code}")
-        if response.status_code in {HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN}:
-            raise GitHubAuthError(f"GitHub answered {response.status_code}")
-        if response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY:
-            raise GitHubRejectedError(f"GitHub answered {response.status_code}")
-        if response.is_error:
-            raise GitHubClientError(f"GitHub answered {response.status_code}")
-        return payload
+        return await self.http.send(method, path, token, params=params, body=body)

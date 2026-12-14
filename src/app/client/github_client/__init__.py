@@ -8,9 +8,14 @@ from app.client.github_client.exceptions import (
     GitHubNotFoundError,
     GitHubRejectedError,
 )
-from app.client.github_client.token import StaticTokenProvider, TokenProvider
+from app.client.github_client.token import (
+    AppTokenProvider,
+    StaticTokenProvider,
+    TokenProvider,
+)
 
 __all__ = [
+    "AppTokenProvider",
     "GitHubAuthError",
     "GitHubClient",
     "GitHubClientError",
