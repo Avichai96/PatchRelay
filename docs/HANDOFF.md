@@ -55,8 +55,8 @@ Updated December 13, 2026.
   started after the migration. `uv run local-run` now builds first, because a stale image lacked the newest revision
   and its `migrate` service failed. Not built: a check in the worker or API that refuses to
   start on an out-of-date schema.
-- M4 is built, verified against fakes only, and **not committed**. Steps 1 and 2 are in
-  `a4095d4`; the rest is in the working tree on top of `8ca2871`:
+- M4 is built and committed (`a4095d4`, `f300b78`, `e0a954e`, `5a58365`, pushed to
+  `origin/master`). Tests use fakes; one real issue-to-PR run has also been made (below):
   - Publication ([ADR 0004](adr/0004-publication.md)): `delivering` pushes the approved
     SHA to `patchrelay/<run_id>` on `https://github.com/<owner>/<name>.git` and opens a
     draft PR that says `Closes #N`, only for a task made from an issue whose profile
@@ -72,14 +72,24 @@ Updated December 13, 2026.
     the raw body, label `GITHUB_TRIGGER_LABEL`, senders `GITHUB_TRIGGER_ACTORS` (none
     allowed by default), deliveries stored by id in `webhook_deliveries` (migration
     `e363d621079f`) in the run's own transaction, so a redelivery repeats the first answer.
-  - **No real GitHub call was made**, and no push to a real remote: tests use a fake
-    GitHub server and a local bare repository. `Avichai96/test-code-factory` has a
-    scaffolded FastAPI service (`428546a`, pushed by the owner's request) and is
-    registered in `~/.patchrelay/repositories.toml` with a `pytest` check in the local
-    image `test-code-factory-check`; `GITHUB_TOKEN` is set in the secret env file. The
-    first real run needs an issue there, a worker started with the token, and the
-    owner's approval of the run. Draft PRs on a private repository need a paid plan;
-    otherwise GitHub answers 422 and the run blocks.
+  - **First real run (December 14, 2026).** Issue `Avichai96/test-code-factory#1`
+    ("Add POST /text/reverse ...") was imported with `POST /tasks/from-issue`; run
+    `58491800-8f56-4627-8fc4-18c76879ab9a`, task `eb4122e3-1b4b-429b-8980-403b4c7fc44b`,
+    model `anthropic:claude-opus-5-5@high` (worker started with
+    `RUN_WORKER_DEFAULT_MODEL=anthropic:claude-opus-5-5@high uv run local-worker`).
+    The model produced commit `11871df` (endpoint, `TextTools.reverse`, four tests); the
+    `tests` check passed in Docker (8 passed, no findings). The owner approved it, the
+    worker pushed `patchrelay/58491800-...` and opened draft PR #2
+    (https://github.com/Avichai96/test-code-factory/pull/2); the run is `completed`.
+    So the token's permissions suffice (push, PR lookup, PR creation) and a draft PR was
+    accepted. Evidence: the worker log lines (GET `/pulls?head=...` 200, POST `/pulls`
+    201) and `GET /runs/<id>`. Not checked by me: the PR body text on GitHub. The owner
+    merges by hand; PatchRelay never merges.
+  - Setup found by this run: the API in Docker cannot see `~/.patchrelay/repositories.toml`
+    (import failed with `FileNotFoundError`), so run the API on the host
+    (`uv run fastapi run --host 127.0.0.1 --port 8000` with the env files) or mount the
+    file into the container. The worker's default model is `fake:fake` unless
+    `RUN_WORKER_DEFAULT_MODEL` is set.
   - Not built: a public receiver for the webhook (it was tested with signed local
     requests), the GitHub App provider, installation and repository id checks.
 - Finding, fixed: the implementing stage got `rate_limit_exceeded` (429) twice and
@@ -89,8 +99,8 @@ Updated December 13, 2026.
   `OPENAI_MAX_WAIT_SECONDS` (60) is left to the stage's own backoff. Verified with a mock
   transport only; the next real run will show it. Up to 6 waits of 60 s can approach the
   900 s stage timeout on a very slow stage; not changed.
-- Branch: `master`, at `8ca2871` plus the uncommitted M4 work above; the results below
-  include it. Earlier results for M3 are kept further down.
+- Branch: `master`, at `5a58365` (pushed); the results below were measured on the same
+  tree before it was split into commits. Earlier results for M3 are kept further down.
 - Verification, from the repository root with
   `UV_ENV_FILE="environment/local/local.config.env environment/local/local.secret.env"`
   and Postgres up (`docker compose up --detach --wait postgres`):
@@ -247,13 +257,11 @@ the interrupted stage as attempt 2. A stream of a run awaiting approval stays op
 
 ## M4 next action and exercise
 
-Next: the first real issue-to-PR run. It needs the owner: an issue on
-`Avichai96/test-code-factory` (for example "Add `POST /text/reverse` that returns the
-text reversed, with a test"), the worker started with a real model and `GITHUB_TOKEN`
-(`uv run local-worker`), `POST /tasks/from-issue`, and the owner's approval of the run.
-That is the first time a token, a push and a draft PR meet the real GitHub; expect to
-learn whether the token's permissions suffice and whether the private-repository draft
-rule applies. Then: a public receiver for the webhook, and the GitHub App provider.
+Next: the owner reviews and merges PR #2 by hand, then `git pull` in the test
+repository. Then, by the owner's choice: a public receiver for the webhook (the one
+path still untested against real GitHub), the GitHub App provider, a startup schema
+guard, Gemini, Bedrock, the Git-bundle handoff and M5 evals. The six runs waiting for
+approval from earlier sessions are still waiting.
 
 Exercise (about ten minutes, no GitHub needed). Run
 `uv run pytest tests/unit/test_publisher.py -q`, then open
