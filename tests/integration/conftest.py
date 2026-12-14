@@ -214,7 +214,11 @@ def migrated() -> Database:
 
 @pytest.fixture
 def database(migrated: Database) -> Database:
-    asyncio.run(migrated.execute("TRUNCATE tasks, runs, run_events, approvals"))
+    asyncio.run(
+        migrated.execute(
+            "TRUNCATE tasks, runs, run_events, approvals, webhook_deliveries"
+        )
+    )
     return migrated
 
 
