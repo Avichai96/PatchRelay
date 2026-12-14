@@ -85,11 +85,19 @@ Updated December 13, 2026.
     accepted. Evidence: the worker log lines (GET `/pulls?head=...` 200, POST `/pulls`
     201) and `GET /runs/<id>`. Not checked by me: the PR body text on GitHub. The owner
     merges by hand; PatchRelay never merges.
-  - Setup found by this run: the API in Docker cannot see `~/.patchrelay/repositories.toml`
-    (import failed with `FileNotFoundError`), so run the API on the host
-    (`uv run fastapi run --host 127.0.0.1 --port 8000` with the env files) or mount the
-    file into the container. The worker's default model is `fake:fake` unless
-    `RUN_WORKER_DEFAULT_MODEL` is set.
+  - Setup found by this run, then fixed (uncommitted): the API in Docker could not see
+    `~/.patchrelay/repositories.toml`. `compose.yaml` now mounts `${PATCHRELAY_HOME:-~/.patchrelay}`
+    read-only at `/profiles` and sets `RUN_WORKER_REPOSITORIES_FILE` for the app, so
+    `uv run local-run` imports issues; checked live (an unregistered repository now gets
+    "is not registered", not `FileNotFoundError`). The profiles' `path` values stay host
+    paths; only the worker uses them. The worker's default model is still `fake:fake`
+    unless `RUN_WORKER_DEFAULT_MODEL` is set.
+  - Startup schema guard (uncommitted): `core/startup/schema.py` (`SchemaGuard`) compares
+    `alembic_version` with the newest revision in `migrations/`; the API lifespan and the
+    worker refuse to start with `SchemaOutOfDateError` naming both revisions and
+    `uv run local-migrate`. No migrations directory: a warning, no check. Tests:
+    `tests/integration/test_schema_guard.py` (4). `uv run pytest`: 244 passed in 269 s;
+    format and `mypy --strict` clean.
   - Not built: a public receiver for the webhook (it was tested with signed local
     requests), the GitHub App provider, installation and repository id checks.
 - Finding, fixed: the implementing stage got `rate_limit_exceeded` (429) twice and
