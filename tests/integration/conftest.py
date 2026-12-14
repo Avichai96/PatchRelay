@@ -23,6 +23,15 @@ from tests.repos import PASSING_TEST, DemoRepository
 
 ROOT = Path(__file__).resolve().parents[2]
 DATABASE = "patchrelay_test"
+# Set in the owner's env files; tests give each process the ones it needs.
+OWNER_SETTINGS = frozenset(
+    {
+        "GITHUB_TOKEN",
+        "GITHUB_WEBHOOK_SECRET",
+        "GITHUB_TRIGGER_ACTORS",
+        "GITHUB_TRIGGER_LABEL",
+    }
+)
 
 
 class Database:
@@ -61,12 +70,21 @@ class Stack:
             process = subprocess.Popen(
                 [sys.executable, "-m", *args],
                 cwd=ROOT,
-                env={**os.environ, "POSTGRES_DB": DATABASE, **env},
+                env={**self._inherited(), "POSTGRES_DB": DATABASE, **env},
                 stdout=log,
                 stderr=subprocess.STDOUT,
             )
         self.processes.append(process)
         return process
+
+    @staticmethod
+    def _inherited() -> dict[str, str]:
+        """Return the environment without the owner's real GitHub settings.
+
+        A test sets the ones it needs, so a real token or webhook secret in the env
+        file can neither leak into a process nor change what a test expects.
+        """
+        return {k: v for k, v in os.environ.items() if k not in OWNER_SETTINGS}
 
     def worker(
         self,
