@@ -40,6 +40,12 @@ class Repo(_Part):
     full_name: str
 
 
+class Installation(_Part):
+    """The GitHub App installation that sent the event."""
+
+    id: int
+
+
 class IssueRefPart(_Part):
     """The issue of the event; a pull request carries this key too."""
 
@@ -55,3 +61,4 @@ class IssuesEvent(_Part):
     issue: IssueRefPart
     repository: Repo
     sender: Account
+    installation: Installation | None = None

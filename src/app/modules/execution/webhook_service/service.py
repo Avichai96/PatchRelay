@@ -135,6 +135,11 @@ class WebhookService:
 
     def _unwanted(self, event: IssuesEvent) -> str | None:
         """Return why an issues event starts no work, or None when it does."""
+        expected = self.config.installation_id
+        if expected is not None and (
+            event.installation is None or event.installation.id != expected
+        ):
+            return "the delivery is not from the configured installation"
         if event.action != ACTION_LABELED or event.label is None:
             return f"the action {event.action} does not start work"
         if event.label.name != self.config.label:

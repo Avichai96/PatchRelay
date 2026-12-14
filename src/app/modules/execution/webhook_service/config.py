@@ -18,6 +18,11 @@ class WebhookConfig(EnvSettings):
     label: str = Field(
         default="patchrelay:run", min_length=1, validation_alias="GITHUB_TRIGGER_LABEL"
     )
+    # The App installation that may send deliveries. When set, a delivery from any
+    # other installation, or from none, starts nothing.
+    installation_id: int | None = Field(
+        default=None, gt=0, validation_alias="GITHUB_APP_INSTALLATION_ID"
+    )
     # Comma-separated GitHub logins.
     actors: str = Field(default="", validation_alias="GITHUB_TRIGGER_ACTORS")
 

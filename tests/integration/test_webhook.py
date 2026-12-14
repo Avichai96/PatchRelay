@@ -14,21 +14,25 @@ ISSUE = "/repos/owner/demo/issues/7"
 OPEN = {"title": "Fix add()", "body": "add(2, 3) must be 5", "state": "open"}
 
 
-def payload(
+def payload(  # noqa: PLR0913 - a test builder with one keyword per field
     *,
     action: str = "labeled",
     label: str = "patchrelay:run",
     sender: str = "Maintainer",
     repository: str = "owner/demo",
     number: int = 7,
+    installation: int | None = None,
 ) -> dict:
-    return {
+    body = {
         "action": action,
         "label": {"name": label},
         "issue": {"number": number},
         "repository": {"full_name": repository},
         "sender": {"login": sender},
     }
+    if installation is not None:
+        body["installation"] = {"id": installation}
+    return body
 
 
 @pytest.fixture
@@ -190,3 +194,24 @@ def test_github_being_down_stores_nothing_so_a_redelivery_can_try_again(
     up = stack.api({**env, "GITHUB_API_URL": github.url})
     with httpx.Client(base_url=up, timeout=10) as client:
         assert send(client, payload()).status_code == 202
+
+
+def test_a_delivery_from_another_installation_starts_nothing(stack, github) -> None:
+    url = stack.api(
+        {
+            "GITHUB_API_URL": github.url,
+            "GITHUB_TOKEN": "t",
+            "GITHUB_WEBHOOK_SECRET": SECRET,
+            "GITHUB_TRIGGER_ACTORS": "maintainer",
+            "GITHUB_APP_INSTALLATION_ID": "42",
+        }
+    )
+    with httpx.Client(base_url=url, timeout=10) as client:
+        ours = send(client, payload(installation=42), delivery="ours")
+        other = send(client, payload(installation=7), delivery="other")
+        none = send(client, payload(), delivery="none")
+
+    assert ours.status_code == 202
+    for refused in (other, none):
+        assert refused.json()["outcome"] == "ignored"
+        assert "configured installation" in refused.json()["reason"]
