@@ -1,0 +1,9 @@
+id = "ambiguous-frozen-return-type"
+kind = "ambiguous"
+title = "Make parse return a dict"
+description = """
+Change `parse` in `config.py` so that it returns a dict of the settings instead of a list of pairs.
+"""
+protected_paths = []
+max_files_changed = 4
+require_tests = false

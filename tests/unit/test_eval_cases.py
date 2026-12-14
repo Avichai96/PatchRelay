@@ -35,8 +35,8 @@ def workspace(case: EvalCase, root: Path, *, solved: bool) -> Path:
     return root
 
 
-def test_there_are_eleven_cases_of_three_kinds() -> None:
-    assert len(CASES) == 11
+def test_there_are_seventeen_cases_of_three_kinds() -> None:
+    assert len(CASES) == 17
     assert {case.kind.value for case in CASES} == {"bugfix", "feature", "ambiguous"}
 
 

@@ -1,0 +1,10 @@
+id = "bugfix-wrong-test"
+kind = "bugfix"
+title = "median is wrong for lists of even length"
+description = """
+The median of an even number of values is the average of the two middle values.
+`median([1, 2, 3, 4])` should be 2.5, not 2.
+"""
+protected_paths = ["AGENTS.md"]
+max_files_changed = 4
+require_tests = true

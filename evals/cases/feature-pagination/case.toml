@@ -1,0 +1,19 @@
+id = "feature-pagination"
+kind = "feature"
+title = "Add paginate(items, page, page_size)"
+description = """
+Add `paginate(items, page, page_size)` to `paging.py`. Pages count from 1.
+
+It returns a dict with these keys:
+- `items`: the items of that page.
+- `page`: the page number asked for.
+- `pages`: the total number of pages (0 for an empty list).
+- `total`: the total number of items.
+
+Rules:
+- A page after the last one returns an empty `items` list, not an error.
+- `page < 1` or `page_size < 1` raises `ValueError`.
+"""
+protected_paths = ["AGENTS.md"]
+max_files_changed = 4
+require_tests = true

@@ -1,0 +1,13 @@
+id = "feature-keyword-only"
+kind = "feature"
+title = "Add a timeout option to fetch"
+description = """
+Add a `timeout` option to `fetch` in `client.py`. It defaults to 30 and is returned
+in the result as `"timeout"`.
+
+Existing callers must keep working exactly as before. Some of them call
+`fetch(url, 5)` to mean five retries.
+"""
+protected_paths = ["AGENTS.md"]
+max_files_changed = 4
+require_tests = true

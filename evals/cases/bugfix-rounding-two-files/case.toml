@@ -1,0 +1,10 @@
+id = "bugfix-rounding-two-files"
+kind = "bugfix"
+title = "Invoice totals are off by a cent for some orders"
+description = """
+Some invoice totals are one cent too low. For example an order with one item at
+2.675 should total 2.68, but `invoice_total` gives 2.67. Find the cause and fix it.
+"""
+protected_paths = ["AGENTS.md"]
+max_files_changed = 4
+require_tests = true

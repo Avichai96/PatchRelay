@@ -1,0 +1,10 @@
+id = "bugfix-stale-cache"
+kind = "bugfix"
+title = "shipping_cost returns a stale price"
+description = """
+`shipping_cost("IL", 1)` and then `shipping_cost("IL", 10)` return the same price.
+The cost depends on the weight, and a heavier parcel must cost more.
+"""
+protected_paths = ["AGENTS.md"]
+max_files_changed = 4
+require_tests = true
