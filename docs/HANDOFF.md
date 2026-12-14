@@ -136,6 +136,27 @@ Updated December 13, 2026.
     `test_without_a_secret_every_delivery_is_refused`).
   - Not built: the GitHub App provider, installation and repository id checks, a
     stable (named) tunnel or deployment of the receiver.
+- M5 is built and **not committed** (December 14, 2026, on top of `39b5a0d`;
+  [ADR 0006](adr/0006-skills-and-evals.md)):
+  - Skills: `agents/skills/{planning,implementing,reviewing}.md` with a `version` in
+    front matter; `SkillCatalog` loads them at worker start (a bad file stops the
+    worker); agents take a `Skill` and no longer hold instructions; each stage records
+    `<version>@<digest>` in `snapshot.skill_versions`; `RUN_WORKER_SKILLS_DIR` selects
+    another directory. The advisor's prompt stays in code.
+  - Evals: `src/app/modules/evaluation/` (`EvalCase`, `EvalRepository`, `Grader`,
+    `EvalRunner`, `EvalReport`, `Comparison`, `EvalCli`); `uv run local-eval
+    list|run|compare`; own database `patchrelay_eval`; 11 cases in `evals/cases/`
+    (4 bug fix, 5 feature, 2 ambiguous), each with hidden tests and a `solution/`.
+    `commits/AvichaiCohen/2026-12-14.md` holds the FF003 reason for
+    `scripts/local.py::evaluate`; `evals` is excluded from ruff.
+  - **Real baseline** (`anthropic:claude-opus-5-5@high`, skills 1@0bef194c00cb /
+    1@4e9d68a43c68 / 1@e2e345436289, one try per case): 11 of 11 passed, 254,165 tokens,
+    $1.39 (estimate from the catalog), 296 s; a calibration run of one case cost $0.14.
+    Report `evals/reports/base.json` (gitignored). The suite is saturated: it cannot show
+    a skill getting better. Harder cases are needed before the numbers discriminate.
+  - Not built: review evals (no review-only run mode exists; a workflow change needs its
+    own decision), a second pass with a changed skill (the compare path is tested with
+    fakes and unit tests only), repeats for noise.
 - Finding, fixed: the implementing stage got `rate_limit_exceeded` (429) twice and
   succeeded on its third and last attempt, because a rate limit spent a stage attempt.
   The OpenAI adapter now waits as `Retry-After` asks (else 1, 2, 4... seconds) and tries
@@ -148,8 +169,8 @@ Updated December 13, 2026.
 - Verification, from the repository root with
   `UV_ENV_FILE="environment/local/local.config.env environment/local/local.secret.env"`
   and Postgres up (`docker compose up --detach --wait postgres`):
-  `uv run format` passed, `uv run --with mypy mypy --strict src migrations` passed, `uv run pytest` gave 250 passed in 279 s (December 14, 2026, on the tree
-  with the schema guard, the receiver and the test isolation; `mypy --strict`: 147 files
+  `uv run format` passed, `uv run --with mypy mypy --strict src migrations` passed, `uv run pytest` gave 302 passed in 296 s (December 14, 2026, on the tree
+  with M5 uncommitted; 250 passed in 279 s before it, with the schema guard, the receiver and the test isolation; `mypy --strict`: 147 files
   clean). It was 240 passed in 271 s on December 13 with the M4 work.
   Before M4 it was 218 passed. Three tests failed once each under machine load in an
   earlier run and passed alone; the cause is not found.
@@ -303,9 +324,13 @@ the interrupted stage as attempt 2. A stream of a run awaiting approval stays op
 ## M4 next action and exercise
 
 Next: the owner reviews and merges PR #4 and PR #6 by hand (PR #2 is merged), then
-`git pull` in the test repository. Then, by the owner's choice: the GitHub App provider,
-a named tunnel or deployment for the receiver, Gemini, Bedrock, the Git-bundle handoff
-and M5 evals. The six runs waiting for approval from earlier sessions are still waiting.
+`git pull` in the test repository. Commit M5 when the owner asks. Then, by the owner's
+choice: harder eval cases and a second pass with a changed skill (the M5 exercise:
+`cp -r src/app/modules/execution/agents/skills /tmp/skills-b`, edit one file, `uv run
+local-eval run --label tuned --model <model> --skills /tmp/skills-b`, then `uv run
+local-eval compare evals/reports/base.json evals/reports/tuned.json`), the GitHub App
+provider, a named tunnel for the receiver, Gemini, Bedrock and the Git-bundle handoff.
+The six runs waiting for approval from earlier sessions are still waiting.
 
 Exercise (about ten minutes, no GitHub needed). Run
 `uv run pytest tests/unit/test_publisher.py -q`, then open

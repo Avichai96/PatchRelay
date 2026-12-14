@@ -134,6 +134,27 @@ front of it. `docker compose up --build --detach webhook` starts a second app
 start), and give GitHub `https://<tunnel>/webhooks/github`, content type
 `application/json`, the secret, and the `Issues` event only.
 
+## Skills and evals
+
+Each model role starts from a versioned skill file in
+`src/app/modules/execution/agents/skills/` (`planning.md`, `implementing.md`,
+`reviewing.md`). A run records every skill as `<version>@<digest>` in
+`snapshot.skill_versions`. `RUN_WORKER_SKILLS_DIR` points a worker at another directory.
+
+The evals run fixed tasks through the real worker and score them; see
+[ADR 0006](docs/adr/0006-skills-and-evals.md):
+
+```bash
+uv run local-eval list
+uv run local-eval run --label base --model anthropic:claude-opus-5-5@high
+cp -r src/app/modules/execution/agents/skills /tmp/skills-b   # edit a file in it
+uv run local-eval run --label tuned --model anthropic:claude-opus-5-5@high --skills /tmp/skills-b
+uv run local-eval compare evals/reports/base.json evals/reports/tuned.json
+```
+
+A real model spends credits: measure one case first (`--cases bugfix-leap-year`). The
+runs use the database `patchrelay_eval` and Docker (`python:3.13-slim`) for checks.
+
 ## Run
 
 ```bash
