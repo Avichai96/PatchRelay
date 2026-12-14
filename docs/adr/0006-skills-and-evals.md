@@ -70,10 +70,16 @@ harness; they say nothing about any model.
   workflow (the reviewer runs inside a run, after an implementation), so no honest case
   could be written without a new run mode. Not built; a workflow change needs its own
   decision.
-- One try per case is the default. With about eleven cases a difference of one or two
+- One try per case is the default. With seventeen cases a difference of one or two
   cases is noise; `--repeat N` gives more tries at N times the cost.
 - Cases are small stdlib-only Python fixtures. They measure the loop, not skill on a
   real codebase.
 - The protected-path rule is also enforced by the tools, so a model cannot break it;
   the rule stays as a check on the policy itself.
 - Reports are written to `evals/reports/` and are not committed.
+- The first real passes were saturated: `claude-opus-5-5@high` passed all 11 starting
+  cases and all 6 harder ones on one try. A perfect score cannot show a skill getting
+  better; to see a signal, run a weaker model or add cases the strong model fails. A
+  small model (`claude-haiku-5-5@low`) failed one ambiguous case, and a one-paragraph
+  change to the planning skill flipped it, on one try each: the loop works, the
+  evidence is a single try.

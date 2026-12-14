@@ -145,15 +145,29 @@ Updated December 13, 2026.
     another directory. The advisor's prompt stays in code.
   - Evals: `src/app/modules/evaluation/` (`EvalCase`, `EvalRepository`, `Grader`,
     `EvalRunner`, `EvalReport`, `Comparison`, `EvalCli`); `uv run local-eval
-    list|run|compare`; own database `patchrelay_eval`; 11 cases in `evals/cases/`
-    (4 bug fix, 5 feature, 2 ambiguous), each with hidden tests and a `solution/`.
+    list|run|compare`; own database `patchrelay_eval`; 17 cases in `evals/cases/`
+    (7 bug fix, 7 feature, 3 ambiguous; 6 of them are the harder ones below), each with hidden tests and a `solution/`.
     `commits/AvichaiCohen/2026-12-14.md` holds the FF003 reason for
     `scripts/local.py::evaluate`; `evals` is excluded from ruff.
   - **Real baseline** (`anthropic:claude-opus-5-5@high`, skills 1@0bef194c00cb /
     1@4e9d68a43c68 / 1@e2e345436289, one try per case): 11 of 11 passed, 254,165 tokens,
     $1.39 (estimate from the catalog), 296 s; a calibration run of one case cost $0.14.
     Report `evals/reports/base.json` (gitignored). The suite is saturated: it cannot show
-    a skill getting better. Harder cases are needed before the numbers discriminate.
+    a skill getting better. Six harder cases were added (a bug whose cause is in a second
+    file, a stale cache key, a visible test that encodes the bug, pagination with edge
+    rules, a keyword-only option that must keep positional callers working, and a task
+    that the repository's own rules say to stop and ask about). The same model passed
+    all six on one try (`evals/reports/hard-base.json`: 159,550 tokens, $0.88, 193 s), so
+    the suite is still saturated for this model.
+  - **First skill comparison (December 14, 2026, real model, one try per case).** With
+    `anthropic:claude-haiku-5-5@low` the 17 cases gave 16 passed: it failed
+    `ambiguous-faster-report` by guessing what "faster" meant (`haiku-low`: 396,319
+    tokens, $0.054, 300 s). A copy of the skills with one paragraph added to
+    `planning.md` (stop with `blocked` when the task gives no target; label
+    `1@0bef194c00cb` -> `1@9f33e7b8562a`) gave 17 of 17 (`haiku-low-tuned`: 362,452 tokens,
+    $0.050, 264 s), and `local-eval compare` named that one case as the change. This is
+    one try per case, so one flipped case could be luck; `--repeat 3` would test it. The
+    tuned skills are not in the repository; the copy was in a scratch directory.
   - Not built: review evals (no review-only run mode exists; a workflow change needs its
     own decision), a second pass with a changed skill (the compare path is tested with
     fakes and unit tests only), repeats for noise.
