@@ -85,6 +85,18 @@ Updated December 13, 2026.
     accepted. Evidence: the worker log lines (GET `/pulls?head=...` 200, POST `/pulls`
     201) and `GET /runs/<id>`. Not checked by me: the PR body text on GitHub. The owner
     merges by hand; PatchRelay never merges.
+  - **Second real run (December 14, 2026).** Issue `Avichai96/test-code-factory#3`
+    ("Add GET /text/stats ...") through the API in Docker (profiles mount), run
+    `900383e6-39ad-441d-bbb8-be47239835a4`, task `5e4afbb2-ae4f-4e9d-8668-89fe2a8dcf82`,
+    same model and worker. First attempt, no findings; commit `f50fb9f` (endpoint,
+    `TextTools.stats`, five tests); the `tests` check passed in Docker (13 passed). The
+    model added a `max_length=10_000` limit the issue did not ask for; the owner
+    approved it as is. Published as draft PR #4
+    (https://github.com/Avichai96/test-code-factory/pull/4), run `completed`. PR #2 of
+    the first run had been merged by the owner before this run started, and the test
+    clone was fast-forwarded to it, so the model started from `main` with
+    `/text/reverse`. Evidence: worker log (GET `/pulls?head=...` 200, POST `/pulls` 201)
+    and `GET /runs/<id>`. The PR body was not read by me.
   - Setup found by this run, then fixed (uncommitted): the API in Docker could not see
     `~/.patchrelay/repositories.toml`. `compose.yaml` now mounts `${PATCHRELAY_HOME:-~/.patchrelay}`
     read-only at `/profiles` and sets `RUN_WORKER_REPOSITORIES_FILE` for the app, so
@@ -265,8 +277,8 @@ the interrupted stage as attempt 2. A stream of a run awaiting approval stays op
 
 ## M4 next action and exercise
 
-Next: the owner reviews and merges PR #2 by hand, then `git pull` in the test
-repository. Then, by the owner's choice: a public receiver for the webhook (the one
+Next: the owner reviews and merges PR #4 by hand (PR #2 is merged), then `git pull` in
+the test repository. Then, by the owner's choice: a public receiver for the webhook (the one
 path still untested against real GitHub), the GitHub App provider, a startup schema
 guard, Gemini, Bedrock, the Git-bundle handoff and M5 evals. The six runs waiting for
 approval from earlier sessions are still waiting.
