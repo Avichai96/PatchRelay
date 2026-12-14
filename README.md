@@ -36,8 +36,9 @@ curl -s http://127.0.0.1:8000/runs/<run_id>/approvals -H 'content-type: applicat
   -d '{"request_id":"...","head_sha":"...","decision":"approved"}'
 ```
 
-An approved change stays on the local branch `patchrelay/<run_id>`; nothing is pushed
-or merged. Use `"decision":"changes_requested"` with a `comment` to send it back.
+An approved change of a local task stays on the local branch `patchrelay/<run_id>`;
+nothing is pushed or merged. A task made from a GitHub issue is published instead (see
+"GitHub"). Use `"decision":"changes_requested"` with a `comment` to send it back.
 
 Checks see the repository read-only at `/workspace`, with a writable `/tmp`.
 
@@ -101,6 +102,30 @@ from boto3's usual lookup (a profile, environment or SSO), never from this repos
 That sends the task, repository files the agents read, the diff and check output to
 the provider. Known models and their effort levels are in
 `run_worker/models.toml`; `RUN_WORKER_MODELS_FILE` adds your own.
+
+## GitHub
+
+Give a profile `github = "owner/name"` and put a fine-grained token (Issues read,
+Contents write, Pull requests write, for that repository only) in `GITHUB_TOKEN` in the
+secret env file. Then:
+
+```bash
+curl -s http://127.0.0.1:8000/tasks/from-issue -H 'content-type: application/json' \
+  -d '{"url":"https://github.com/owner/name/issues/7"}'
+```
+
+When the run is approved, the worker pushes the approved commit to the branch
+`patchrelay/<run_id>` and opens a draft pull request that says `Closes #7`. It never
+force-pushes and never merges; repeating it opens no second pull request. An issue has
+one active run at a time (409 otherwise). The approval request names the repository
+and says a draft pull request will be opened.
+
+A label can start a run too. Set `GITHUB_WEBHOOK_SECRET` and
+`GITHUB_TRIGGER_ACTORS=login1,login2` for the API, and point a GitHub `issues` webhook
+at `POST /webhooks/github` (JSON, the same secret). Adding the label
+`patchrelay:run` (`GITHUB_TRIGGER_LABEL`) queues the run. Nobody may trigger one until
+actors are listed. The API must be reachable by GitHub, which this repository does not
+set up; locally, sign a request yourself or use a tunnel.
 
 ## Run
 

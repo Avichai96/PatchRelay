@@ -55,18 +55,33 @@ Updated December 13, 2026.
   started after the migration. `uv run local-run` now builds first, because a stale image lacked the newest revision
   and its `migrate` service failed. Not built: a check in the worker or API that refuses to
   start on an out-of-date schema.
-- M4, step 1 and 2 done (`a4095d4`, local, not pushed): `github = "owner/name"` on a
-  repository profile, and `POST /tasks/from-issue {url}`. The URL must be an issue of a
-  registered repository (case-insensitive, one profile only), open, and not a pull
-  request; the title and body become the task's data with a link back, and the
-  snapshot's `task.issue` and the tasks columns record the source. `client/github_client/`
-  reads issues through a `TokenProvider` (`StaticTokenProvider` reads `GITHUB_TOKEN`; a
-  GitHub App provider can replace it). Verified against a fake GitHub only, with the full
-  suite at 205 passed; no real GitHub call was made. Not built: publication (push and
-  draft PR), the webhook with HMAC, delivery de-duplication, one active run per issue,
-  and the ADR. These change the delivering stage and the run's workflow, so they wait
-  for the owner's decisions on the token model, the test repository and the webhook
-  receiver.
+- M4 is built, verified against fakes only, and **not committed**. Steps 1 and 2 are in
+  `a4095d4`; the rest is in the working tree on top of `8ca2871`:
+  - Publication ([ADR 0004](adr/0004-publication.md)): `delivering` pushes the approved
+    SHA to `patchrelay/<run_id>` on `https://github.com/<owner>/<name>.git` and opens a
+    draft PR that says `Closes #N`, only for a task made from an issue whose profile
+    names that repository (`run_worker/publisher.py`). The token goes to `git` in that
+    process's environment (`GIT_CONFIG_*`, an `http.extraHeader`), not in argv or a URL.
+    It reads the remote branch first (same SHA: no push; another SHA: blocked), and looks
+    up the PR by head and base in any state before opening one, so a repeat opens none.
+    GitHub refusals (401/403/404/422) block the run; other failures retry. The approval
+    target names the repository and the draft PR. `RunResult.pull_request_url` holds it.
+  - One active run per issue: `runs.issue_key` and a partial unique index
+    (migration `027f2864c377`); `POST /tasks/from-issue` answers 409 naming the run.
+  - Webhook ([ADR 0005](adr/0005-webhook-intake.md)): `POST /webhooks/github`, HMAC over
+    the raw body, label `GITHUB_TRIGGER_LABEL`, senders `GITHUB_TRIGGER_ACTORS` (none
+    allowed by default), deliveries stored by id in `webhook_deliveries` (migration
+    `e363d621079f`) in the run's own transaction, so a redelivery repeats the first answer.
+  - **No real GitHub call was made**, and no push to a real remote: tests use a fake
+    GitHub server and a local bare repository. `Avichai96/test-code-factory` has a
+    scaffolded FastAPI service (`428546a`, pushed by the owner's request) and is
+    registered in `~/.patchrelay/repositories.toml` with a `pytest` check in the local
+    image `test-code-factory-check`; `GITHUB_TOKEN` is set in the secret env file. The
+    first real run needs an issue there, a worker started with the token, and the
+    owner's approval of the run. Draft PRs on a private repository need a paid plan;
+    otherwise GitHub answers 422 and the run blocks.
+  - Not built: a public receiver for the webhook (it was tested with signed local
+    requests), the GitHub App provider, installation and repository id checks.
 - Finding, fixed: the implementing stage got `rate_limit_exceeded` (429) twice and
   succeeded on its third and last attempt, because a rate limit spent a stage attempt.
   The OpenAI adapter now waits as `Retry-After` asks (else 1, 2, 4... seconds) and tries
@@ -74,14 +89,15 @@ Updated December 13, 2026.
   `OPENAI_MAX_WAIT_SECONDS` (60) is left to the stage's own backoff. Verified with a mock
   transport only; the next real run will show it. Up to 6 waits of 60 s can approach the
   900 s stage timeout on a very slow stage; not changed.
-- Branch: `main`. The results below are for the tree of `921e4c3`; this file's own update
-  is the commit after it. The working tree was clean when they were taken.
+- Branch: `master`, at `8ca2871` plus the uncommitted M4 work above; the results below
+  include it. Earlier results for M3 are kept further down.
 - Verification, from the repository root with
   `UV_ENV_FILE="environment/local/local.config.env environment/local/local.secret.env"`
   and Postgres up (`docker compose up --detach --wait postgres`):
-  `uv run format` passed, `uv run --with mypy mypy --strict src migrations` passed
-  (120 files), `uv run pytest` gave 164 passed in 187 s. Three tests failed once each
-  under machine load in an earlier run and passed alone; the cause is not found.
+  `uv run format` passed, `uv run --with mypy mypy --strict src migrations` passed, `uv run pytest` gave 240 passed in 271 s (December 13, 2026, with the M4 work
+  in the tree, `uv run --with mypy mypy --strict src migrations`: 143 files clean).
+  Before M4 it was 218 passed. Three tests failed once each under machine load in an
+  earlier run and passed alone; the cause is not found.
 
 ## Completed
 
@@ -228,3 +244,20 @@ the interrupted stage as attempt 2. A stream of a run awaiting approval stays op
    - The 900-second stage timeout is enough: a stage may take 40 turns of up to 180
      seconds each.
 3. Then M3: second provider, export and import, cross-provider tests.
+
+## M4 next action and exercise
+
+Next: the first real issue-to-PR run. It needs the owner: an issue on
+`Avichai96/test-code-factory` (for example "Add `POST /text/reverse` that returns the
+text reversed, with a test"), the worker started with a real model and `GITHUB_TOKEN`
+(`uv run local-worker`), `POST /tasks/from-issue`, and the owner's approval of the run.
+That is the first time a token, a push and a draft PR meet the real GitHub; expect to
+learn whether the token's permissions suffice and whether the private-repository draft
+rule applies. Then: a public receiver for the webhook, and the GitHub App provider.
+
+Exercise (about ten minutes, no GitHub needed). Run
+`uv run pytest tests/unit/test_publisher.py -q`, then open
+`src/app/modules/execution/run_worker/publisher.py`. Change
+`publish` so it skips `find_pull_request`; `test_publishing_again_changes_nothing` now
+fails with two pull requests. Put it back, and
+explain why the pull request is looked up by head and base rather than remembered.
